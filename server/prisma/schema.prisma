@@ -89,6 +89,7 @@ model ChannelMember {
   role              MemberRole  @default(MEMBER)
   notifyLevel       NotifyLevel @default(DEFAULT)
   lastReadSeq       Int         @default(0)
+  clearedSeq        Int         @default(0) // 'Xoá đoạn chat' phía mình: ẩn mọi tin có seq <= clearedSeq (người khác vẫn thấy)
   lastReadMessageId String?
   lastReadAt        DateTime?
   joinedAt          DateTime    @default(now())

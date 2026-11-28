@@ -1,0 +1,1 @@
+ALTER TABLE "ChannelMember" ADD COLUMN "clearedSeq" INTEGER NOT NULL DEFAULT 0;

@@ -84,6 +84,8 @@ export interface Channel {
   // Add avatar field
   avatar: string | null;
   archived: boolean;
+  /** Seq lớn nhất đã 'xoá đoạn chat' phía mình (tin <= clearedSeq bị ẩn với riêng mình) */
+  clearedSeq?: number;
   myRole: MemberRole;
   canPost: boolean;
   canPin: boolean;

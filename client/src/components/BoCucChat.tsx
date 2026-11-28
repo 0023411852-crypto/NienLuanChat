@@ -36,6 +36,11 @@ export default function BoCucChat({ onLogout }: { onLogout: () => void }) {
     if (hash.startsWith('#/admin') && me.role !== 'ADMIN') location.hash = '#/';
   }, [hash, me.role]);
 
+  // Quản trị viên vừa đăng nhập / mở ứng dụng (chưa có đường dẫn) -> vào thẳng Trang quản trị
+  useEffect(() => {
+    if (me.role === 'ADMIN' && !location.hash) location.hash = '#/admin';
+  }, [me.role]);
+
   useEffect(() => {
     if (!joinToken || !state.ready) return;
     let active = true;

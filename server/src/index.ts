@@ -385,7 +385,8 @@ async function getFormattedChannel(channelId: string, userId: string, role: stri
     unreadCount,
     mentionCount,
     pinnedCount,
-    lastMessage: channel.messages[0] ? formatMessage(channel.messages[0]) : null,
+    clearedSeq: m?.clearedSeq || 0,
+    lastMessage: channel.messages[0] && channel.messages[0].seq > (m?.clearedSeq || 0) ? formatMessage(channel.messages[0]) : null,
     members: (channel.members || []).map((mb) => ({
       id: mb.user.id,
       name: mb.user.name,
@@ -692,6 +693,25 @@ app.delete('/api/channels/:id/membership', requireAuth, async (req: Authenticate
   res.json({ ok: true });
 });
 
+// 'Xoá đoạn chat' phía mình (kiểu Zalo): ẩn lịch sử hiện có với riêng người này, người khác vẫn giữ nguyên.
+// Đoạn chat tự hiện lại khi có tin mới; tin mới vẫn đến bình thường.
+app.post('/api/channels/:id/clear', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const channelId = req.params.id;
+  const userId = req.user!.id;
+  const ch = await prisma.channel.findUnique({ where: { id: channelId }, select: { lastSeq: true } });
+  if (!ch) return res.status(404).json({ error: 'Kênh không tồn tại' });
+  const member = await prisma.channelMember.findUnique({ where: { channelId_userId: { channelId, userId } } });
+  if (!member) return res.status(403).json({ error: 'Bạn không phải thành viên của kênh này' });
+
+  await prisma.channelMember.update({
+    where: { id: member.id },
+    data: { clearedSeq: ch.lastSeq, lastReadSeq: Math.max(member.lastReadSeq, ch.lastSeq), lastReadAt: new Date() },
+  });
+  const channel = await getFormattedChannel(channelId, userId, req.user!.role);
+  io.to(`user:${userId}`).emit('channel:cleared', { channel }); // đồng bộ mọi thiết bị của người này
+  res.json({ channel });
+});
+
 app.post('/api/channels/community', requireAuth, async (req: AuthenticatedRequest, res) => {
   const { name, description, memberIds } = req.body;
   const myId = req.user!.id;
@@ -750,14 +770,21 @@ app.get('/api/channels/:id/messages', requireAuth, async (req: AuthenticatedRequ
     }
   }
 
-  let where: any = { channelId };
-  if (before) where.seq = { lt: before };
-  if (after) where.seq = { gt: after };
+  // Tin đã bị 'xoá đoạn chat' phía người dùng này thì không trả về
+  const myMember = await prisma.channelMember.findUnique({
+    where: { channelId_userId: { channelId, userId: req.user!.id } },
+    select: { clearedSeq: true },
+  });
+  const clearedSeq = myMember?.clearedSeq || 0;
+  let where: any = { channelId, seq: { gt: clearedSeq } };
+  if (before) where.seq = { gt: clearedSeq, lt: before };
+  if (after) where.seq = { gt: Math.max(clearedSeq, after) };
 
   const [messages, members] = await Promise.all([
     prisma.message.findMany({
       where,
-      orderBy: { seq: 'asc' },
+      // Mặc định / 'before': lấy limit tin MỚI NHẤT (rồi đảo lại cho đúng thứ tự); 'after': lấy limit tin ngay sau mốc
+      orderBy: { seq: after ? 'asc' : 'desc' },
       take: limit,
       include: {
         sender: true,
@@ -771,6 +798,7 @@ app.get('/api/channels/:id/messages', requireAuth, async (req: AuthenticatedRequ
       select: { userId: true, lastReadSeq: true },
     }),
   ]);
+  if (!after) messages.reverse();
 
   const formattedMessages = messages.map((m) => {
     const ackUserIds = members
@@ -818,7 +846,7 @@ app.get('/api/channels/:id/pins', requireAuth, async (req: AuthenticatedRequest,
 
   const [pins, members] = await Promise.all([
     prisma.message.findMany({
-      where: { channelId, pinned: true },
+      where: { channelId, pinned: true, seq: { gt: (await prisma.channelMember.findUnique({ where: { channelId_userId: { channelId, userId: req.user!.id } }, select: { clearedSeq: true } }))?.clearedSeq || 0 } },
       orderBy: { pinnedAt: 'desc' },
       include: {
         sender: true,
@@ -1350,8 +1378,16 @@ async function createDirectChannel(myId: string, otherId: string, name: string) 
     });
   } catch (e: any) {
     if (e?.code === 'P2002') {
-      const existing = await prisma.channel.findUnique({ where: { dmKey: dmKeyOf(myId, otherId) }, include: { members: { include: { user: true } } } });
-      if (existing) return existing;
+      // Cặp này đã có kênh 1-1 (đua request, hoặc một bên từng rời kênh): dùng lại kênh cũ và đảm bảo cả hai là thành viên
+      const key = dmKeyOf(myId, otherId);
+      const existing = await prisma.channel.findUnique({ where: { dmKey: key } });
+      if (existing) {
+        await prisma.channelMember.createMany({
+          data: [{ channelId: existing.id, userId: myId, role: 'OWNER' }, { channelId: existing.id, userId: otherId, role: 'OWNER' }],
+          skipDuplicates: true,
+        });
+        return prisma.channel.findUniqueOrThrow({ where: { id: existing.id }, include: { members: { include: { user: true } } } });
+      }
     }
     throw e;
   }
@@ -1620,9 +1656,11 @@ app.get('/api/search', requireAuth, async (req: AuthenticatedRequest, res) => {
   const userId = req.user!.id;
   const myMemberships = await prisma.channelMember.findMany({
     where: { userId },
-    select: { channelId: true },
+    select: { channelId: true, clearedSeq: true },
   });
   const chIds = myMemberships.map((m) => m.channelId);
+  // Không trả về tin đã 'xoá đoạn chat' phía mình
+  const notCleared = { OR: myMemberships.map((m) => ({ channelId: m.channelId, seq: { gt: m.clearedSeq } })) };
 
   const where: any = {
     deletedAt: null,
@@ -1645,6 +1683,7 @@ app.get('/api/search', requireAuth, async (req: AuthenticatedRequest, res) => {
   if (hasFile) {
     where.attachments = { some: {} };
   }
+  if (req.user!.role !== 'ADMIN') where.AND = [notCleared];
 
   const messages = await prisma.message.findMany({
     where,
@@ -1675,9 +1714,11 @@ app.get('/api/search/messages', requireAuth, async (req: AuthenticatedRequest, r
   const userId = req.user!.id;
   const myMemberships = await prisma.channelMember.findMany({
     where: { userId },
-    select: { channelId: true },
+    select: { channelId: true, clearedSeq: true },
   });
   const chIds = myMemberships.map((m) => m.channelId);
+  // Không trả về tin đã 'xoá đoạn chat' phía mình
+  const notCleared = { OR: myMemberships.map((m) => ({ channelId: m.channelId, seq: { gt: m.clearedSeq } })) };
 
   const where: any = {
     content: { contains: q, mode: 'insensitive' },
@@ -1686,6 +1727,7 @@ app.get('/api/search/messages', requireAuth, async (req: AuthenticatedRequest, r
   if (req.user!.role !== 'ADMIN') {
     where.channelId = { in: chIds };
   }
+  if (req.user!.role !== 'ADMIN') where.AND = [notCleared];
 
   const messages = await prisma.message.findMany({
     where,
@@ -1714,7 +1756,7 @@ app.get('/api/search/files', requireAuth, async (req: AuthenticatedRequest, res)
   const userId = req.user!.id;
   const myMemberships = await prisma.channelMember.findMany({
     where: { userId },
-    select: { channelId: true },
+    select: { channelId: true, clearedSeq: true },
   });
   const chIds = myMemberships.map((m) => m.channelId);
 

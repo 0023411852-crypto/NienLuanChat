@@ -106,6 +106,29 @@ async function main() {
   assert.strictEqual(rev.data.channel.id, rs[0].data.channel.id, 'chiều ngược lại (B mở với A) vẫn ra cùng 1 kênh');
   ok('Kênh 1-1: một cặp người dùng chỉ có 1 kênh (kể cả khi đua request và đổi chiều)');
 
+  // 7) 'Xoá đoạn chat' phía mình: chỉ người xoá bị ẩn lịch sử, người khác vẫn thấy; tin mới thì hiện lại
+  if (svC1) {
+    const clr = await api(`/api/channels/${c1.id}/clear`, sv.token, { method: 'POST', body: '{}' });
+    assert.strictEqual(clr.status, 200);
+    assert.strictEqual(clr.data.channel.lastMessage, null, 'sau khi xoá, lastMessage của người xoá phải null');
+    const mineAfter = await api(`/api/channels/${c1.id}/messages?limit=100`, sv.token);
+    assert.strictEqual(mineAfter.data.messages.length, 0, 'người xoá không còn thấy tin cũ');
+    const gvSees = await api(`/api/channels/${c1.id}/messages?limit=100`, gv.token);
+    assert(gvSees.data.messages.length > 10, 'người khác vẫn thấy đủ lịch sử');
+    const newMsg = await send(gvSock, { channelId: c1.id, content: 'tin mới sau khi sv xoá' });
+    const mine2 = await api(`/api/channels/${c1.id}/messages?limit=100`, sv.token);
+    assert.deepStrictEqual(mine2.data.messages.map((m: any) => m.id), [newMsg.message.id], 'chỉ thấy tin mới gửi sau khi xoá');
+    const ch2 = (await api('/api/channels', sv.token)).data.channels.find((c: any) => c.id === c1.id);
+    assert.strictEqual(ch2.lastMessage?.id, newMsg.message.id, 'đoạn chat hiện lại nhờ tin mới');
+    const memberIds = new Set((c1.members || []).map((m: any) => m.id));
+    const outsider = ((await api('/api/users', sv.token)).data.users as any[]).find((u) => !memberIds.has(u.id) && /^sv0\d@/.test(u.email));
+    if (outsider) {
+      const o = await login(outsider.email, 'SinhVien@123');
+      assert.strictEqual((await api(`/api/channels/${c1.id}/clear`, o.token, { method: 'POST', body: '{}' })).status, 403, 'người ngoài kênh không được xoá');
+    }
+    ok("'Xoá đoạn chat' chỉ ẩn lịch sử phía mình, tin mới hiện lại, người ngoài kênh bị chặn");
+  }
+
   gvSock.close(); svSock.close();
   console.log(`\n🎉 ${passed}/${passed} test đạt`);
 }

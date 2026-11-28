@@ -42,6 +42,7 @@ export type Action =
   | { type: 'CHANNELS'; channels: Channel[]; online?: string[]; resetMessages?: boolean }
   | { type: 'CHANNEL_UPSERT'; channel: Channel }
   | { type: 'CHANNEL_REMOVE'; channelId: string }
+  | { type: 'CHANNEL_CLEARED'; channel: Channel }
   | { type: 'HISTORY'; channelId: string; messages: Message[]; hasMore: boolean; hasNewer?: boolean; mode: HistoryMode }
   | { type: 'LOADING'; channelId: string; key: 'loadingOlder' | 'loadingNewer'; value: boolean }
   | { type: 'MESSAGES'; messages: Message[]; me: string; countUnread: boolean }
@@ -151,6 +152,12 @@ export function reducer(state: ChatState, action: Action): ChatState {
     case 'CHANNEL_UPSERT': {
       const c = { ...action.channel, members: action.channel.members || [] };
       return { ...state, channels: { ...state.channels, [c.id]: c } };
+    }
+    case 'CHANNEL_CLEARED': {
+      // 'Xoá đoạn chat' phía mình: bỏ lịch sử đang giữ trong bộ nhớ, đoạn chat ẩn khỏi danh sách cho tới khi có tin mới
+      const c = { ...action.channel, members: action.channel.members || [] };
+      const messages = { ...state.messages, [c.id]: emptyCm() };
+      return { ...state, channels: { ...state.channels, [c.id]: c }, messages, activeId: state.activeId === c.id ? null : state.activeId };
     }
     case 'CHANNEL_REMOVE': {
       const channels = { ...state.channels };

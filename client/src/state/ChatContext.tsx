@@ -40,6 +40,7 @@ interface ChatApi {
   ackMessage: (messageId: string) => Promise<boolean>;
   setNotifyLevel: (channelId: string, level: NotifyLevel) => Promise<void>;
   upsertChannel: (channel: Channel) => void;
+  clearChat: (channelId: string) => Promise<void>;
   friends: FriendUser[];
   incomingRequests: FriendRequestItem[];
   outgoingRequests: FriendRequestItem[];
@@ -368,6 +369,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
         window.dispatchEvent(new CustomEvent('khoachat:user-updated', { detail: updated }));
       }
     });
+    s.on('channel:cleared', ({ channel }: { channel: Channel }) => { if (channel?.id) dispatch({ type: 'CHANNEL_CLEARED', channel }); });
     s.on('channel:removed', ({ channelId }: { channelId: string }) => dispatch({ type: 'CHANNEL_REMOVE', channelId }));
     s.on('friends:updated', () => loadFriends());
     s.on('presence:init', ({ online }: { online: string[] }) => dispatch({ type: 'PRESENCE_INIT', online }));
@@ -728,15 +730,21 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
     dispatch({ type: 'CHANNEL_UPSERT', channel });
   }, []);
 
+  /** 'Xoá đoạn chat' phía mình (người khác vẫn giữ lịch sử); đoạn chat hiện lại khi có tin mới. */
+  const clearChat = useCallback(async (channelId: string) => {
+    const res = await api<{ channel: Channel }>(`/api/channels/${channelId}/clear`, { method: 'POST', json: {} });
+    dispatch({ type: 'CHANNEL_CLEARED', channel: res.channel });
+  }, []);
+
   const value = useMemo<ChatApi>(
     () => ({
       state, me, selectChannel, loadHistory, loadOlder, loadNewer, jumpTo, send, retry, discard, markRead, setTyping,
-      openDirect, loadPins, editMessage, deleteMessage, togglePin, ackMessage, setNotifyLevel, upsertChannel,
+      openDirect, loadPins, editMessage, deleteMessage, togglePin, ackMessage, setNotifyLevel, upsertChannel, clearChat,
       friends, incomingRequests, outgoingRequests, loadFriends, sendFriendRequest, acceptFriendRequest, declineFriendRequest, removeFriend,
       socket,
     }),
     [state, me, selectChannel, loadHistory, loadOlder, loadNewer, jumpTo, send, retry, discard, markRead, setTyping,
-      openDirect, loadPins, editMessage, deleteMessage, togglePin, ackMessage, setNotifyLevel, upsertChannel,
+      openDirect, loadPins, editMessage, deleteMessage, togglePin, ackMessage, setNotifyLevel, upsertChannel, clearChat,
       friends, incomingRequests, outgoingRequests, loadFriends, sendFriendRequest, acceptFriendRequest, declineFriendRequest, removeFriend,
       socket],
   );

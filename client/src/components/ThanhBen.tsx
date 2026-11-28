@@ -17,6 +17,7 @@ import {
   ShieldIcon,
   UserPlusIcon,
   UsersIcon,
+  TrashIcon,
 } from './BieuTuong';
 import ModalTinNhanRieng from './ModalTinNhanRieng';
 import ModalTaoCongDong from './ModalTaoCongDong';
@@ -106,7 +107,7 @@ export default function ThanhBen({
   adminActive?: boolean;
   onSelectChannel?: (id: string) => void;
 }) {
-  const { state, me, selectChannel, markRead, setNotifyLevel, upsertChannel } = useChat();
+  const { state, me, selectChannel, markRead, setNotifyLevel, upsertChannel, clearChat } = useChat();
   const toast = useToast();
   const [showNew, setShowNew] = useState(false);
   const [showCreateCommunity, setShowCreateCommunity] = useState(false);
@@ -165,6 +166,19 @@ export default function ThanhBen({
     setContextMenu(null);
   };
 
+  const handleClearChat = async (channel: Channel) => {
+    setContextMenu(null);
+    if (!confirm(`Xoá đoạn chat "${channelTitle(channel, me)}"?
+
+Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên. Đoạn chat sẽ hiện lại khi có tin nhắn mới.`)) return;
+    try {
+      await clearChat(channel.id);
+      toast.push({ kind: 'success', title: 'Đã xoá đoạn chat', timeout: 2000 });
+    } catch (e) {
+      toast.push({ kind: 'error', title: (e as Error).message || 'Không thể xoá đoạn chat' });
+    }
+  };
+
   const handleMarkAsRead = (channel: Channel, e?: React.MouseEvent) => {
     if (e) {
       e.stopPropagation();
@@ -198,7 +212,11 @@ export default function ThanhBen({
   const canAdmin = me.role === 'ADMIN';
   const conn = state.connection;
 
-  const allChannels = useMemo(() => Object.values(state.channels), [state.channels]);
+  // Đoạn chat đã 'xoá' phía mình (không còn tin nào sau lúc xoá) thì ẩn khỏi danh sách; có tin mới sẽ tự hiện lại
+  const allChannels = useMemo(
+    () => Object.values(state.channels).filter((c) => !((c.clearedSeq || 0) > 0 && (!c.lastMessage || c.lastMessage.seq <= (c.clearedSeq || 0)))),
+    [state.channels],
+  );
 
   const totalUnread = useMemo(
     () => allChannels.reduce((sum, c) => sum + (c.unreadCount || 0), 0),
@@ -579,6 +597,15 @@ export default function ThanhBen({
                 <span>Tắt thông báo</span>
               </>
             )}
+          </button>
+
+          <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
+          <button
+            onClick={() => handleClearChat(contextMenu.channel)}
+            className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+          >
+            <TrashIcon className="h-4 w-4" />
+            <span>Xoá đoạn chat</span>
           </button>
         </div>
       )}
