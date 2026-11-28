@@ -15,6 +15,7 @@
     "test:realtime": "npx tsx ../scripts/test-realtime.ts",
     "test:features": "npx tsx ../scripts/test-features.ts",
     "test:security": "npx tsx ../scripts/test-security.ts",
+    "test:seq": "npx tsx ../scripts/test-seq.ts",
     "test": "npx tsx ../scripts/run-tests.ts"
   },
   "dependencies": {

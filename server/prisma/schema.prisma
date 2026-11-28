@@ -70,6 +70,10 @@ model Channel {
   courseCode  String?
   avatar      String?
   archived    Boolean     @default(false)
+  // Bộ đếm seq của kênh: mỗi tin mới tăng 1 (cấp trong transaction) -> seq đánh số riêng từng kênh
+  lastSeq     Int         @default(0)
+  // Khoá cặp người dùng của kênh DIRECT: "<idNhỏ>:<idLớn>" -> chống tạo trùng kênh 1-1
+  dmKey       String?     @unique
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
 
@@ -97,12 +101,13 @@ model ChannelMember {
 
 model Message {
   id          String      @id @default(uuid())
-  seq         Int         @default(autoincrement())
+  seq         Int         @default(0) // số thứ tự trong kênh (1,2,3...); prisma.ts tự cấp từ Channel.lastSeq
   clientId    String      @unique
   channelId   String
   senderId    String
   type        MessageType @default(TEXT)
   content     String      @default("")
+  mentionAll  Boolean     @default(false) // tin có @all
   replyToId   String?
   pinned      Boolean     @default(false)
   pinnedAt    DateTime?
@@ -119,7 +124,7 @@ model Message {
   attachments Attachment[]
   mentions    Mention[]
 
-  @@index([channelId, seq])
+  @@unique([channelId, seq])
 }
 
 model Attachment {

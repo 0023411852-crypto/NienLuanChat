@@ -288,7 +288,7 @@ function formatMessage(m: any) {
       id: mt.user?.id || mt.userId,
       name: mt.user?.name || '',
     })),
-    mentionAll: false,
+    mentionAll: Boolean(m.mentionAll),
     ackUserIds: m.ackUserIds || [],
   };
 }
@@ -347,14 +347,13 @@ async function getFormattedChannel(channelId: string, userId: string, role: stri
         deletedAt: null,
       },
     }),
-    prisma.mention.count({
+    prisma.message.count({
       where: {
-        userId,
-        message: {
-          channelId: channel.id,
-          seq: { gt: lastReadSeq },
-          deletedAt: null,
-        },
+        channelId: channel.id,
+        seq: { gt: lastReadSeq },
+        deletedAt: null,
+        senderId: { not: userId },
+        OR: [{ mentionAll: true }, { mentions: { some: { userId } } }],
       },
     }),
   ]);
@@ -1334,6 +1333,30 @@ app.get('/api/channel-avatars/presets/:preset.svg', (req, res) => {
   res.send(svg);
 });
 
+/** Khoá cặp người dùng của kênh 1-1 (không phụ thuộc thứ tự) -> Channel.dmKey @unique chống tạo trùng */
+const dmKeyOf = (a: string, b: string) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+
+/** Tạo kênh 1-1; nếu cặp này đã có kênh (đua request) thì trả về kênh cũ thay vì tạo thêm. */
+async function createDirectChannel(myId: string, otherId: string, name: string) {
+  try {
+    return await prisma.channel.create({
+      data: {
+        type: 'DIRECT',
+        name,
+        dmKey: dmKeyOf(myId, otherId),
+        members: { create: [{ userId: myId, role: 'OWNER' }, { userId: otherId, role: 'OWNER' }] },
+      },
+      include: { members: { include: { user: true } } },
+    });
+  } catch (e: any) {
+    if (e?.code === 'P2002') {
+      const existing = await prisma.channel.findUnique({ where: { dmKey: dmKeyOf(myId, otherId) }, include: { members: { include: { user: true } } } });
+      if (existing) return existing;
+    }
+    throw e;
+  }
+}
+
 // Tạo tin nhắn riêng
 app.post('/api/direct', requireAuth, async (req: AuthenticatedRequest, res) => {
   const targetId = req.body.userId;
@@ -1353,19 +1376,7 @@ app.post('/api/direct', requireAuth, async (req: AuthenticatedRequest, res) => {
 
   if (!channel) {
     const targetUser = await prisma.user.findUnique({ where: { id: targetId } });
-    channel = await prisma.channel.create({
-      data: {
-        type: 'DIRECT',
-        name: targetUser?.name || 'Tin nhắn riêng',
-        members: {
-          create: [
-            { userId: myId, role: 'OWNER' },
-            { userId: targetId, role: 'OWNER' },
-          ],
-        },
-      },
-      include: { members: { include: { user: true } } },
-    });
+    channel = await createDirectChannel(myId, targetId, targetUser?.name || 'Tin nhắn riêng');
     // Thông báo realtime cho đối phương
     const targetChannel = await getFormattedChannel(channel.id, targetId, targetUser?.role || 'STUDENT');
     io.to(`user:${targetId}`).emit('channel:upsert', { channel: targetChannel });
@@ -1461,18 +1472,7 @@ app.post('/api/friends/request', requireAuth, async (req: AuthenticatedRequest, 
 
   if (!channel) {
     const targetUser = await prisma.user.findUnique({ where: { id: targetUserId } });
-    channel = await prisma.channel.create({
-      data: {
-        type: 'DIRECT',
-        name: targetUser?.name || 'Tin nhắn riêng',
-        members: {
-          create: [
-            { userId: myId, role: 'OWNER' },
-            { userId: targetUserId, role: 'OWNER' },
-          ],
-        },
-      },
-    });
+    channel = await createDirectChannel(myId, targetUserId, targetUser?.name || 'Tin nhắn riêng');
     const targetChannel = await getFormattedChannel(channel.id, targetUserId, targetUser?.role || 'STUDENT');
     io.to(`user:${targetUserId}`).emit('channel:upsert', { channel: targetChannel });
     io.in(`user:${targetUserId}`).socketsJoin(`channel:${channel.id}`);
@@ -1502,18 +1502,7 @@ app.post('/api/friends/accept', requireAuth, async (req: AuthenticatedRequest, r
 
   if (!channel) {
     const targetUser = await prisma.user.findUnique({ where: { id: fromId } });
-    channel = await prisma.channel.create({
-      data: {
-        type: 'DIRECT',
-        name: targetUser?.name || 'Tin nhắn riêng',
-        members: {
-          create: [
-            { userId: myId, role: 'OWNER' },
-            { userId: fromId, role: 'OWNER' },
-          ],
-        },
-      },
-    });
+    channel = await createDirectChannel(myId, fromId, targetUser?.name || 'Tin nhắn riêng');
     const targetChannel = await getFormattedChannel(channel.id, fromId, targetUser?.role || 'STUDENT');
     io.to(`user:${fromId}`).emit('channel:upsert', { channel: targetChannel });
     io.in(`user:${fromId}`).socketsJoin(`channel:${channel.id}`);
@@ -1576,25 +1565,36 @@ app.get('/api/users', requireAuth, async (_req, res) => {
 });
 
 app.get('/api/sync', requireAuth, async (req: AuthenticatedRequest, res) => {
-  const afterSeq = parseInt(req.query.after as string) || 0;
+  // seq đánh số riêng từng kênh -> client gửi con trỏ theo kênh: ?cursors={"<channelId>":<seq>,...}
+  let cursors: Record<string, number> = {};
+  try {
+    const parsed = JSON.parse((req.query.cursors as string) || '{}');
+    if (parsed && typeof parsed === 'object') cursors = parsed;
+  } catch {
+    return res.status(400).json({ error: 'cursors không hợp lệ' });
+  }
   const userId = req.user!.id;
   const myChannels = await prisma.channelMember.findMany({
     where: { userId },
     select: { channelId: true },
   });
   const chIds = myChannels.map((c) => c.channelId);
+  // Chỉ tải bù các kênh client đã có con trỏ; kênh mới sẽ được tải khi mở kênh
+  const synced = chIds.filter((cid) => Number.isFinite(Number(cursors[cid])));
 
   const [missed, channels] = await Promise.all([
-    prisma.message.findMany({
-      where: { channelId: { in: chIds }, seq: { gt: afterSeq } },
-      orderBy: { seq: 'asc' },
-      include: {
-        sender: true,
-        attachments: true,
-        replyTo: { include: { sender: true, attachments: true } },
-        mentions: { include: { user: true } },
-      },
-    }),
+    synced.length
+      ? prisma.message.findMany({
+          where: { OR: synced.map((cid) => ({ channelId: cid, seq: { gt: Number(cursors[cid]) } })) },
+          orderBy: [{ channelId: 'asc' }, { seq: 'asc' }],
+          include: {
+            sender: true,
+            attachments: true,
+            replyTo: { include: { sender: true, attachments: true } },
+            mentions: { include: { user: true } },
+          },
+        })
+      : Promise.resolve([]),
     Promise.all(chIds.map((cid) => getFormattedChannel(cid, userId, req.user!.role))),
   ]);
 
@@ -2707,6 +2707,8 @@ io.on('connection', (socket: Socket) => {
             senderId: user.id,
             content: content || '',
             replyToId: replyToId || null,
+            mentionAll: /(^|\s)@(all|channel)(?=$|[\s.,!?:;)])/i.test(content || '') &&
+              (user.role === 'ADMIN' || ['OWNER', 'MODERATOR'].includes(access.membership?.role || '')),
           },
           include: {
             sender: true,

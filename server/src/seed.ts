@@ -1,7 +1,6 @@
-import { PrismaClient } from './prisma';
+import { prisma } from './prisma';
 import bcrypt from 'bcryptjs';
 
-const prisma = new PrismaClient();
 
 async function main() {
   console.log('🌱 Bắt đầu nạp dữ liệu mẫu sinh động (Khoa - Giảng viên - Sinh viên)...');
@@ -163,6 +162,7 @@ async function main() {
     data: {
       type: 'DIRECT',
       name: 'ThS. Nguyễn Văn An',
+      dmKey: gvAn.id < sv1.id ? `${gvAn.id}:${sv1.id}` : `${sv1.id}:${gvAn.id}`,
       description: 'Hội thoại riêng giữa Giảng viên và Lớp trưởng',
       members: {
         create: [

@@ -70,7 +70,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
   stateRef.current = state;
   const socketRef = useRef<Socket | null>(null);
   const [socket, setSocket] = useState<Socket | null>(null);
-  const maxSeqRef = useRef(0); // seq lớn nhất đã thấy -> dùng để tải bù
+  const maxSeqRef = useRef<Record<string, number>>({}); // seq lớn nhất đã thấy của TỪNG kênh (seq đánh số riêng theo kênh) -> tải bù
   const flushingRef = useRef(false);
   const readSentRef = useRef<Record<string, number>>({});
   const freshRef = useRef(false);
@@ -104,7 +104,9 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
   }, []);
 
   const trackSeq = (msgs: (Message | null | undefined)[]) => {
-    for (const m of msgs) if (m && m.seq > maxSeqRef.current && m.seq < Number.MAX_SAFE_INTEGER) maxSeqRef.current = m.seq;
+    for (const m of msgs) {
+      if (m && m.channelId && m.seq < Number.MAX_SAFE_INTEGER && m.seq > (maxSeqRef.current[m.channelId] ?? 0)) maxSeqRef.current[m.channelId] = m.seq;
+    }
   };
 
   /** Gửi lần lượt các tin trong outbox: tải tệp còn thiếu lên trước, rồi mới gửi tin. */
@@ -175,7 +177,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
   /** Tải bù tin nhắn bị lỡ trong lúc mất kết nối. */
   const syncMissed = useCallback(async () => {
     const res = await api<{ messages: Message[]; hasMore: boolean; channels: Channel[]; online: string[] }>(
-      `/api/sync?after=${maxSeqRef.current}`,
+      `/api/sync?cursors=${encodeURIComponent(JSON.stringify(maxSeqRef.current))}`,
     );
     const chs = res.channels || [];
     dispatch({ type: 'CHANNELS', channels: chs, online: res.online || [], resetMessages: res.hasMore });
