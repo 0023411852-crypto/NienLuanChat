@@ -3,7 +3,7 @@
 Niên luận: xây dựng ứng dụng nhắn tin riêng cho khoa thay cho các nhóm chat trên mạng xã hội.
 Nhắn tin **thời gian thực**, **đồng bộ trạng thái đã đọc** trên nhiều thiết bị, **không mất tin khi mất mạng**.
 
-![Giao diện KhoaChat](screenshot.png)
+![Giao diện KhoaChat](docs/screenshots/chat.png)
 
 ## Công nghệ
 
@@ -72,7 +72,6 @@ Nhắn tin **thời gian thực**, **đồng bộ trạng thái đã đọc** tr
 ### 2. Chạy PostgreSQL bằng Docker
 
 ```bash
-cd khoachat
 docker compose up -d        # tạo container khoachat-postgres ở cổng 5432
 docker compose ps           # trạng thái phải là "healthy"
 ```
@@ -130,6 +129,7 @@ Khi server đang chạy (`npm run dev`):
 npm test                  # chạy cả hai bộ bên dưới
 npm run test:realtime     # 25 tình huống realtime (Milestone 1)
 npm run test:features     # 92 tình huống tính năng Milestone 2
+npm run test:security     # kiểm thử bảo mật / phân quyền (chạy trong thư mục server/)
 ```
 
 - `scripts/test-realtime.ts`: từ chối token sai, gửi/nhận realtime, chống trùng `clientId` (socket & REST), đang soạn tin,
@@ -166,7 +166,7 @@ npm run test:features     # 92 tình huống tính năng Milestone 2
 
 Kênh mẫu: **Thông báo Khoa CNTT** (mọi người), **CT101 · Lập trình căn bản - Nhóm 01**, **CT275 · Công nghệ Web - Nhóm 02**,
 và tin nhắn riêng giữa `sv01` ↔ `sv02`. Dữ liệu mẫu có sẵn ảnh (lịch thi, slide), PDF đề cương, CSV, tin đã ghim, tin trả lời,
-@nhắc tên / `@all` và thông báo đã có người xác nhận đọc (tệp mẫu nằm ở `server/prisma/seed-assets/`, được chép vào `server/uploads/seed/`).
+@nhắc tên / `@all` và thông báo đã có người xác nhận đọc.
 
 ## Gợi ý demo trước hội đồng
 
@@ -185,47 +185,39 @@ và tin nhắn riêng giữa `sv01` ↔ `sv02`. Dữ liệu mẫu có sẵn ản
 ## Cấu trúc thư mục
 
 ```
-khoachat/
+NienLuanChat-clone/
 ├── docker-compose.yml          # PostgreSQL 16
 ├── package.json                # npm workspaces + lệnh chung (dev, db:migrate, db:seed...)
 ├── scripts/
+│   ├── run-tests.ts            # chạy lần lượt các bộ test
 │   ├── test-realtime.ts        # kiểm thử realtime bằng socket.io-client (M1)
-│   └── test-features.ts        # kiểm thử file, mention, ghim, tìm kiếm, push, quản trị (M2)
-├── docs/screenshots/           # ảnh chụp giao diện
+│   ├── test-features.ts        # kiểm thử file, mention, ghim, tìm kiếm, push, quản trị (M2)
+│   ├── test-security.ts        # kiểm thử bảo mật / phân quyền
+│   └── generate_doc_pdf.py     # sinh PDF báo cáo từ HTML
+├── docs/                       # báo cáo Mốc 1 (HTML + PDF) và screenshots/
 ├── server/
-│   ├── .env.example
+│   ├── .env.example, .env.test.example
 │   ├── uploads/                # tệp đính kèm (không public, không đưa lên git)
 │   ├── prisma/
 │   │   ├── schema.prisma       # 7 models: User, Channel, ChannelMember, Message, Attachment, Mention, PushSubscription
-│   │   ├── migrations/         # init + add_fulltext_search (tsvector, GIN, unaccent) + milestone2_features
-│   │   ├── seed-assets/        # ảnh / PDF / CSV mẫu
-│   │   └── seed.ts             # dữ liệu mẫu
+│   │   └── migrations/         # add_attachment_client_id
 │   └── src/
-│       ├── index.ts            # Express app + HTTP server
-│       ├── env.ts, prisma.ts, errors.ts, presence.ts
+│       ├── index.ts            # Express app, REST API, Socket.IO, presence, Web Push (toàn bộ server)
 │       ├── auth.ts             # JWT (Bearer + cookie httpOnly cho GET), requireAuth / requireRole
-│       ├── serialize.ts        # chuyển Message / Attachment sang JSON
-│       ├── realtime.ts         # Socket.IO: xác thực handshake, phòng, sự kiện, presence
-│       ├── routes/auth.ts      # /api/auth/register, /login, /me, /logout
-│       ├── routes/chat.ts      # kênh, tin nhắn, sửa/xoá/ghim/xác nhận, đọc, sync, DM
-│       ├── routes/files.ts     # tải lên, tải xuống có kiểm quyền, tìm tệp, tài liệu kênh
-│       ├── routes/search.ts    # tìm kiếm full-text
-│       ├── routes/push.ts      # đăng ký Web Push
-│       ├── routes/admin.ts     # thống kê, người dùng, kênh, thành viên
-│       └── services/           # channels.ts (quyền), messages.ts, files.ts (multer, allowlist), notify.ts (web-push)
+│       ├── prisma.ts           # Prisma client
+│       └── seed.ts             # dữ liệu mẫu
 └── client/
     ├── vite.config.ts          # proxy /api, /socket.io -> server
-    ├── public/sw.js            # service worker nhận Web Push
+    ├── public/                 # sw.js (nhận Web Push), logo.svg
     └── src/
-        ├── App.tsx             # đăng nhập / vào ứng dụng, toast, đăng ký service worker
-        ├── types.ts
-        ├── lib/                # api.ts (+ upload có tiến trình), outbox.ts (IndexedDB), files.ts, text.ts, notify.ts, format.ts
+        ├── App.tsx, main.tsx, types.ts
+        ├── lib/                # api.ts (+ upload có tiến trình), outbox.ts (IndexedDB), files.ts, text.ts, notify.ts, format.ts, theme.ts, uuid.ts
         ├── state/
         │   ├── reducer.ts      # kênh, tin, ghim, online, typing, kết nối, nhảy tới tin
         │   ├── ChatContext.tsx # socket, outbox (kèm tệp), tải bù, đã đọc, thông báo
         │   └── toast.tsx
         └── components/         # ThanhBen, BoCucChat, XemDanhBa, KhungSoanTin, TinNhanItem, CotPhai,
-                                # ModalTimKiem, ModalTheDanhBa, admin/ (Dashboard, Users, Channels, Members)
+                                # ModalTimKiem, ModalTheDanhBa, admin/ (BangDieuKhien, QuanTriNguoiDung, QuanTriKenh, ModalThanhVien), ui/
 ```
 
 ## Thiết kế chính
