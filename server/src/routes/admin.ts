@@ -6,6 +6,7 @@ import { AuthenticatedRequest, hashPassword, requireAuth } from '../middleware/a
 import { getFormattedChannel } from '../services/channels';
 import { channelChatLocked, mutedMembers, saveModerationData } from '../state/moderation';
 import { onlineUsers } from '../state/presence';
+import { containsFilter } from '../services/search';
 
 const router = Router();
 
@@ -149,7 +150,7 @@ router.get('/api/admin/users', requireAuth, async (req: AuthenticatedRequest, re
   if (locked !== undefined) where.locked = locked;
   if (q) {
     where.OR = [
-      { name: { contains: q, mode: 'insensitive' } },
+      await containsFilter('User', 'name', q),
       { email: { contains: q, mode: 'insensitive' } },
       { studentCode: { contains: q, mode: 'insensitive' } },
     ];
@@ -303,7 +304,7 @@ router.get('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest,
   if (archived !== undefined) where.archived = archived;
   if (q) {
     where.OR = [
-      { name: { contains: q, mode: 'insensitive' } },
+      await containsFilter('Channel', 'name', q),
       { courseCode: { contains: q, mode: 'insensitive' } },
     ];
   }
@@ -434,7 +435,7 @@ router.get('/api/admin/user-lookup', requireAuth, async (req: AuthenticatedReque
   if (role) where.role = role;
   if (q) {
     where.OR = [
-      { name: { contains: q, mode: 'insensitive' } },
+      await containsFilter('User', 'name', q),
       { email: { contains: q, mode: 'insensitive' } },
       { studentCode: { contains: q, mode: 'insensitive' } },
     ];

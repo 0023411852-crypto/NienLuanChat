@@ -1,6 +1,7 @@
 /** KhoaChat server: khởi tạo ứng dụng, gắn các router và lắng nghe cổng */
 import { app, server } from './core/context';
 import { PORT } from './config';
+import { ensureUnaccent } from './services/search';
 import authRoutes from './routes/auth';
 import channelsRoutes from './routes/channels';
 import messagesRoutes from './routes/messages';
@@ -35,6 +36,6 @@ app.use(moderationRoutes);
 app.use(invitesRoutes);
 app.use(uploadsRoutes);
 
-server.listen(PORT, () => {
+ensureUnaccent().finally(() => server.listen(PORT, () => {
   console.log(`🚀 KhoaChat Server đang chạy tại cổng http://localhost:${PORT}`);
-});
+}));

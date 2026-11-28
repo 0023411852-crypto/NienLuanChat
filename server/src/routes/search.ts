@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { prisma } from '../db/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { formatMessage } from '../services/channels';
+import { containsFilter } from '../services/search';
 
 const router = Router();
 
@@ -30,7 +31,7 @@ router.get('/api/search', requireAuth, async (req: AuthenticatedRequest, res) =>
     deletedAt: null,
   };
   if (q) {
-    where.content = { contains: q, mode: 'insensitive' };
+    Object.assign(where, await containsFilter('Message', 'content', q));
   }
   if (channelId) {
     // Ràng buộc bảo mật: chỉ được tìm kiếm trong kênh mà mình là thành viên
@@ -85,7 +86,7 @@ router.get('/api/search/messages', requireAuth, async (req: AuthenticatedRequest
   const notCleared = { OR: myMemberships.map((m) => ({ channelId: m.channelId, seq: { gt: m.clearedSeq } })) };
 
   const where: any = {
-    content: { contains: q, mode: 'insensitive' },
+    ...(await containsFilter('Message', 'content', q)),
     deletedAt: null,
   };
   if (req.user!.role !== 'ADMIN') {
@@ -125,7 +126,7 @@ router.get('/api/search/files', requireAuth, async (req: AuthenticatedRequest, r
   const chIds = myMemberships.map((m) => m.channelId);
 
   const where: any = {};
-  if (q) where.filename = { contains: q, mode: 'insensitive' };
+  if (q) Object.assign(where, await containsFilter('Attachment', 'filename', q));
   const channelId = req.query.channelId as string | undefined;
   if (channelId) {
     if (req.user!.role !== 'ADMIN' && !chIds.includes(channelId)) {

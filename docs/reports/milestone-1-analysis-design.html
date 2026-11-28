@@ -352,7 +352,7 @@
         Hệ thống KhoaChat được thiết kế gồm 20 chức năng trọng tâm, phân quyền chặt chẽ cho 3 đối tượng tác nhân: <strong>Sinh viên</strong>, <strong>Giảng viên</strong> và <strong>Quản trị viên</strong>. Định dạng theo đúng yêu cầu: <em>[Mã CN] – [Tên chức năng] – [Đối tượng sử dụng]</em>:
       </p>
 
-      <p style="margin:0 0 4px; font-size:7.5pt; color:#475569;"><strong>Trạng thái</strong> (cập nhật 28/11/2026, đối chiếu với mã nguồn và bộ kiểm thử tự động): <span class="cn-status">Đã xong</span> chức năng đã cài đặt và chạy được; <span class="cn-status doing">Đang làm</span> đang cài đặt dở; CN12 mới tìm được theo chuỗi con, chưa bỏ dấu tiếng Việt; chưa có chức năng nào ở trạng thái "Chưa làm".</p>
+      <p style="margin:0 0 4px; font-size:7.5pt; color:#475569;"><strong>Trạng thái</strong> (cập nhật 28/11/2026, đối chiếu với mã nguồn và bộ kiểm thử tự động): <span class="cn-status">Đã xong</span> chức năng đã cài đặt và chạy được; <span class="cn-status doing">Đang làm</span> đang cài đặt dở; hiện cả 20 chức năng đã hoàn thành, chưa có chức năng nào ở trạng thái "Đang làm" hay "Chưa làm".</p>
       <ul class="cn-list">
         <li>
           <div class="cn-left"><span class="cn-code">CN01</span><span class="cn-sep">–</span><span class="cn-name">Đăng ký tài khoản người dùng mới</span></div>
@@ -399,8 +399,8 @@
           <span class="cn-right"><span class="cn-actor actor-all">Người gửi, Giảng viên, Quản trị viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
-          <div class="cn-left"><span class="cn-code">CN12</span><span class="cn-sep">–</span><span class="cn-name">Tìm kiếm tin nhắn và tệp tài liệu (bỏ dấu tiếng Việt: chưa có)</span></div>
-          <span class="cn-right"><span class="cn-actor actor-all">Tất cả người dùng đã đăng nhập</span><span class="cn-status doing">Đang làm</span></span>
+          <div class="cn-left"><span class="cn-code">CN12</span><span class="cn-sep">–</span><span class="cn-name">Tìm kiếm tin nhắn không dấu và tìm kiếm tệp tài liệu</span></div>
+          <span class="cn-right"><span class="cn-actor actor-all">Tất cả người dùng đã đăng nhập</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN13</span><span class="cn-sep">–</span><span class="cn-name">Cấu hình mức độ thông báo theo từng kênh</span></div>
@@ -843,7 +843,7 @@
               <span class="tag tag-pk">PK</span> id (UUID)
             </td>
             <td>type (CLASS, ANNOUNCEMENT, DIRECT, COMMUNITY), name, description, courseCode, avatar, archived, <code>lastSeq</code> (bộ đếm seq của kênh), <code>dmKey</code></td>
-            <td>Cờ <code>archived</code> lưu trữ lớp khi hết học kỳ. <span class="tag tag-uk">UNIQUE(dmKey)</span> với <code>dmKey</code> = "idNhỏ:idLớn" của kênh 1-1 &rArr; một cặp người dùng chỉ có đúng một kênh DIRECT.</td>
+            <td>Cờ <code>archived</code> lưu trữ lớp khi hết học kỳ (kênh lưu trữ chỉ đọc, không gửi / sửa / ghim được). <span class="tag tag-uk">UNIQUE(dmKey)</span> với <code>dmKey</code> = "idNhỏ:idLớn" của kênh 1-1 &rArr; một cặp người dùng chỉ có đúng một kênh DIRECT.</td>
           </tr>
           <tr>
             <td><strong>ChannelMember</strong><br><span style="font-size:7.5pt; color:#64748b;">(Thành viên kênh)</span></td>
@@ -901,7 +901,7 @@
       </table>
 
       <div class="info-callout">
-        <strong>Cơ chế tự động đồng bộ đã đọc & Tìm kiếm tối ưu:</strong> Hệ thống tự động ghi nhận trạng thái đã đọc khi thành viên mở xem kênh (cập nhật <code>ChannelMember.lastReadSeq</code> tiến lên mức mới nhất, không cần thao tác bấm thủ công). Giảng viên có thể xem thống kê danh sách thành viên đã đọc hoặc chưa đọc thông báo lớp (xác định qua điều kiện <code>lastReadSeq &ge; msg.seq</code>). Tìm kiếm tin nhắn hiện dùng so khớp chuỗi không phân biệt hoa thường của Prisma (<code>contains</code>, <code>mode: insensitive</code>) trong phạm vi các kênh người dùng tham gia; tìm kiếm bỏ dấu tiếng Việt (tsvector/unaccent) là hướng phát triển. <strong>Số đo thực tế</strong> (localhost, DB mẫu 124 tin, 200 lượt tìm): p50 &asymp; 7 ms, p95 &asymp; 12 ms.
+        <strong>Cơ chế tự động đồng bộ đã đọc & Tìm kiếm tối ưu:</strong> Hệ thống tự động ghi nhận trạng thái đã đọc khi thành viên mở xem kênh (cập nhật <code>ChannelMember.lastReadSeq</code> tiến lên mức mới nhất, không cần thao tác bấm thủ công). Giảng viên có thể xem thống kê danh sách thành viên đã đọc hoặc chưa đọc thông báo lớp (xác định qua điều kiện <code>lastReadSeq &ge; msg.seq</code>). Tìm kiếm không phân biệt hoa thường và không phân biệt dấu tiếng Việt ("de cuong" khớp "Đề cương") nhờ extension <code>unaccent</code> của PostgreSQL, luôn giới hạn trong các kênh người dùng tham gia. <strong>Số đo thực tế</strong> (localhost, DB mẫu 124 tin, 200 lượt tìm): p50 &asymp; 12 ms, p95 &asymp; 16 ms.
       </div>
     </div>
 
@@ -947,7 +947,7 @@
           <tr>
             <td><strong>Truyền thông Realtime</strong></td>
             <td><strong>Socket.IO 4</strong> (Room & Namespace)</td>
-            <td>Độ trễ thấp (đo trên localhost: gửi tin &rarr; nhận ack p50 &asymp; 25 ms, p95 &asymp; 42 ms; chưa gồm độ trễ mạng), tự kết nối lại, xác thực lúc bắt tay, phân phòng theo kênh và người dùng.</td>
+            <td>Độ trễ thấp (đo trên localhost: gửi tin &rarr; nhận ack p50 &asymp; 25 ms, p95 &asymp; 28 ms; chưa gồm độ trễ mạng), tự kết nối lại, xác thực lúc bắt tay, phân phòng theo kênh và người dùng.</td>
           </tr>
           <tr>
             <td><strong>Cơ sở dữ liệu & ORM</strong></td>

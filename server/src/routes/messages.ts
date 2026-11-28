@@ -146,6 +146,7 @@ router.post('/api/messages/:id/pin', requireAuth, async (req: AuthenticatedReque
   if (!access.canView || !access.canPin) {
     return res.status(403).json({ error: 'Bạn không có quyền ghim tin nhắn trong kênh này' });
   }
+  if (access.channel?.archived) return res.status(403).json({ error: 'Kênh đã được lưu trữ, chỉ có thể đọc' });
 
   const isPinned = pinned !== undefined ? !!pinned : !msg.pinned;
   const updated = await prisma.message.update({
@@ -176,6 +177,8 @@ router.patch('/api/messages/:id', requireAuth, async (req: AuthenticatedRequest,
   if (msg.senderId !== req.user!.id) {
     return res.status(403).json({ error: 'Bạn chỉ có thể sửa tin của mình' });
   }
+  const chArchived = await prisma.channel.findUnique({ where: { id: msg.channelId }, select: { archived: true } });
+  if (chArchived?.archived) return res.status(403).json({ error: 'Kênh đã được lưu trữ, chỉ có thể đọc' });
   const updated = await prisma.message.update({
     where: { id },
     data: { content: content || '', editedAt: new Date() },

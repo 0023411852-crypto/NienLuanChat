@@ -16,6 +16,7 @@
     "test:features": "npx tsx ../scripts/tests/features.test.ts",
     "test:security": "npx tsx ../scripts/tests/security.test.ts",
     "test:seq": "npx tsx ../scripts/tests/seq.test.ts",
+    "test:requirements": "npx tsx ../scripts/tests/requirements.test.ts",
     "test": "npx tsx ../scripts/tests/run-tests.ts",
     "bench": "npx tsx ../scripts/bench/latency.ts"
   },
@@ -27,7 +28,8 @@
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
     "multer": "^1.4.5-lts.1",
-    "socket.io": "^4.8.1"
+    "socket.io": "^4.8.1",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -36,6 +38,7 @@
     "@types/jsonwebtoken": "^9.0.7",
     "@types/multer": "^1.4.12",
     "@types/node": "^20.17.10",
+    "@types/web-push": "^3.6.4",
     "prisma": "^6.19.3",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"

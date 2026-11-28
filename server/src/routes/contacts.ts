@@ -6,6 +6,7 @@ import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { getFormattedChannel } from '../services/channels';
 import { createDirectChannel } from '../services/direct';
 import { onlineUsers } from '../state/presence';
+import { containsFilter } from '../services/search';
 
 const router = Router();
 
@@ -148,7 +149,7 @@ router.get('/api/users/search', requireAuth, async (req: AuthenticatedRequest, r
     where: {
       id: { not: myId },
       OR: [
-        { name: { contains: q, mode: 'insensitive' } },
+        await containsFilter('User', 'name', q),
         { email: { contains: q, mode: 'insensitive' } },
         { studentCode: { contains: q, mode: 'insensitive' } },
       ],

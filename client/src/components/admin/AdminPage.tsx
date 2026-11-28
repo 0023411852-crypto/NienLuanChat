@@ -11,6 +11,7 @@ export default function AdminPage({ route, onLogout }: { route: string; onLogout
     ? [
         { key: '', label: 'Tổng quan', icon: <ChartIcon /> },
         { key: 'users', label: 'Người dùng', icon: <UsersIcon className="h-4 w-4" /> },
+        { key: 'channels', label: 'Kênh & lớp học phần', icon: <HashIcon className="h-4 w-4" /> },
       ]
     : [{ key: 'channels', label: 'Lớp học phần của tôi', icon: <HashIcon className="h-4 w-4" /> }];
   const current = tabs.some((t) => t.key === route) ? route : tabs[0].key;
@@ -21,7 +22,7 @@ export default function AdminPage({ route, onLogout }: { route: string; onLogout
           <div>
             <h1 className="text-xl font-bold text-slate-900 dark:text-white">{isAdmin ? 'Trang quản trị' : 'Quản lý lớp học phần'}</h1>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              {isAdmin ? 'Quản lý tài khoản người dùng và theo dõi hoạt động hệ thống' : 'Thêm / bớt sinh viên trong các lớp bạn phụ trách'}
+              {isAdmin ? 'Quản lý tài khoản, kênh lớp học phần, kênh thông báo và theo dõi hoạt động hệ thống' : 'Thêm / bớt sinh viên trong các lớp bạn phụ trách'}
             </p>
           </div>
           <button

@@ -253,7 +253,9 @@ const MessageComposer = forwardRef<KhungSoanTinHandle, { channel: Channel; reply
       return (
         <div className="mx-6 mb-5 flex items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-850 dark:text-slate-400">
           <LockIcon />
-          {channel.isMuted
+          {channel.archived
+            ? 'Kênh đã được lưu trữ: chỉ xem lại tin nhắn, không thể gửi thêm.'
+            : channel.isMuted
             ? 'Bạn đã bị cấm chat trong nhóm này bởi người quản lý.'
             : channel.isChannelLocked
             ? 'Nhóm hiện đang bật chế độ cấm chat (chỉ chủ nhóm và quản lý được gửi tin nhắn).'

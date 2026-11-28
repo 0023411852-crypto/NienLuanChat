@@ -47,6 +47,10 @@ Nhắn tin **thời gian thực**, **đồng bộ trạng thái đã đọc** tr
 | Mức thông báo từng kênh | Biểu tượng 🔔 trên đầu kênh: *Mặc định* (tin riêng & thông báo: mọi tin; lớp học phần: khi bị nhắc tên), *Tất cả tin nhắn*, *Chỉ khi được nhắc tên*, *Tắt*. Bật/tắt Web Push và âm thanh ở nút chuông cạnh tên mình (góc dưới sidebar). |
 | **Trang quản trị** (ADMIN) | Sidebar → *Trang quản trị*. **Tổng quan**: số người dùng, đang online, tin nhắn, tệp, biểu đồ tin nhắn 7 ngày, kênh sôi nổi nhất. **Người dùng**: tìm / lọc vai trò / trạng thái, phân trang, tạo mới (mật khẩu tự sinh hiển thị 1 lần), sửa, đổi vai trò, **khoá / mở khoá** (bị khoá → đăng xuất ngay trên mọi thiết bị), đặt lại mật khẩu, **nhập CSV** (`email,họ tên,MSSV`, có thể thêm luôn vào một lớp). **Kênh**: tạo lớp học phần (bắt buộc mã HP) / kênh thông báo, chọn GV phụ trách, sửa, **lưu trữ / khôi phục**, xoá; quản lý thành viên (thêm từng người, **thêm hàng loạt bằng email/MSSV**, đổi vai trò trong kênh, xoá). |
 | Giảng viên | Sidebar → *Quản lý lớp học phần*: chỉ thấy và quản lý thành viên các lớp mình phụ trách (cũng mở được từ tab *Thành viên* của kênh). |
+| **Tìm kiếm không dấu** | Gõ `de cuong` vẫn ra `Đề cương` (extension `unaccent` của PostgreSQL, server tự bật khi khởi động); áp dụng cho tin nhắn, tệp, danh bạ. |
+| **Web Push thật** | Chuẩn VAPID (thư viện `web-push`): người đang offline / đã đóng trình duyệt vẫn nhận thông báo theo mức thông báo từng kênh. Đăng ký ở chuông cạnh tên mình. |
+| **Xoá đoạn chat** | Menu `…` của đoạn chat → *Xoá đoạn chat*: chỉ ẩn lịch sử phía mình, người khác vẫn giữ nguyên; có tin mới thì tự hiện lại. |
+| **Kênh lưu trữ chỉ đọc** | Admin lưu trữ lớp khi hết học kỳ: vẫn xem lại được, không gửi / sửa / ghim được; *Khôi phục* để dùng lại. |
 | **Theo dõi đã xem thông báo** | Hệ thống tự động ghi nhận đã đọc khi xem tin (dựa trên `lastReadSeq >= seq`). Người đăng / GV bấm vào thông báo xem danh sách **đã xem / chưa xem** chi tiết. |
 
 ### Ảnh chụp màn hình (Milestone 2)
@@ -130,7 +134,8 @@ npm test                  # chạy cả hai bộ bên dưới
 npm run test:realtime     # 25 tình huống realtime (Milestone 1)
 npm run test:features     # 92 tình huống tính năng Milestone 2
 npm run test:security     # kiểm thử bảo mật / phân quyền (chạy trong thư mục server/)
-npm run test:seq          # seq theo kênh, gửi đồng thời, sync theo con trỏ, @all, chống trùng DM (trong server/)
+npm run test:seq          # seq theo kênh, gửi đồng thời, sync theo con trỏ, @all, chống trùng DM, xoá đoạn chat (trong server/)
+npm run test:requirements # tìm kiếm không dấu, kênh lưu trữ chỉ đọc, Web Push thật (trong server/, xem ghi chú bên dưới)
 ```
 
 - `scripts/tests/realtime.test.ts`: từ chối token sai, gửi/nhận realtime, chống trùng `clientId` (socket & REST), đang soạn tin,
@@ -138,9 +143,12 @@ npm run test:seq          # seq theo kênh, gửi đồng thời, sync theo con 
 - `scripts/tests/features.test.ts`: tải tệp (giới hạn 20MB → 413, loại cấm → 415, giả mạo đuôi ảnh, tên tiếng Việt), **quyền xem tệp**
   (người ngoài kênh 403, cookie, tệp của tin đã xoá), @nhắc tên (lọc người ngoài kênh, `@all` chỉ GV, đếm huy hiệu), ghim / bỏ ghim
   theo quyền + realtime, trả lời / sửa / xoá, tìm kiếm không dấu + bộ lọc + phạm vi kênh, tìm tệp, nhảy tới tin (`around`),
-  mức thông báo, **Web Push** (server push giả lập chạy cục bộ, giải mã payload), xác nhận đã đọc, trang quản trị
+  mức thông báo, xác nhận đã đọc, trang quản trị
   (người dùng, khoá → ngắt socket, CSV, kênh, thêm hàng loạt, giảng viên chỉ quản lý lớp mình, lưu trữ, xoá).
 
+> `test:requirements` dùng một máy chủ HTTPS giả đóng vai dịch vụ push của trình duyệt (chứng chỉ tự ký, cần `openssl`), nên server khi chạy test này phải đặt
+> `NODE_TLS_REJECT_UNAUTHORIZED=0`. Chỉ dùng cho test, không đặt biến này khi chạy thật.
+>
 > Các bài test **ghi vào DB** — chạy `npm run db:seed` để trả lại dữ liệu mẫu sạch trước khi demo.
 
 ### Các lệnh khác
@@ -199,7 +207,8 @@ NienLuanChat-clone/
 │   │   ├── realtime.test.ts      #   realtime, chống trùng, đã đọc, mất mạng (M1)
 │   │   ├── features.test.ts      #   file, mention, ghim, tìm kiếm, push, quản trị (M2)
 │   │   ├── security.test.ts      #   bảo mật / phân quyền
-│   │   └── seq.test.ts           #   seq theo kênh, sync, @all, chống trùng DM, xoá đoạn chat
+│   │   ├── seq.test.ts           #   seq theo kênh, sync, @all, chống trùng DM, xoá đoạn chat
+│   │   └── requirements.test.ts  #   tìm không dấu, kênh lưu trữ chỉ đọc, Web Push thật
 │   ├── bench/latency.ts          # đo độ trễ tìm kiếm / gửi tin
 │   └── docs/export_pdf.py        # xuất báo cáo HTML sang PDF
 ├── server/

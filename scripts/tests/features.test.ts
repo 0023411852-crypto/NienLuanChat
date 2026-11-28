@@ -538,7 +538,8 @@ async function login(email: string, password = 'SinhVien@123') {
     assert(selfDirect.status === 400, '88. Ngăn chặn tự mở cuộc trò chuyện trực tiếp 1-1 với chính mình');
 
     // Thành viên thường không được giải tán kênh thông báo
-    const disbandAnnFail = await request(`/api/admin/channels/${testChannel.id}`, {
+    const announcement = channels.find((c: any) => c.type === 'ANNOUNCEMENT') || testChannel;
+    const disbandAnnFail = await request(`/api/admin/channels/${announcement.id}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${sv2.token}` },
     });

@@ -88,7 +88,9 @@ export async function getFormattedChannel(channelId: string, userId: string, rol
   const isChannelLocked = channelChatLocked.has(channel.id);
 
   let canPost = channel.type !== 'ANNOUNCEMENT' || role !== 'STUDENT';
-  if (isMuted) {
+  if (channel.archived) {
+    canPost = false; // kênh đã lưu trữ: chỉ đọc
+  } else if (isMuted) {
     canPost = false;
   } else if (isChannelLocked && !isMod) {
     canPost = false;
@@ -194,6 +196,7 @@ export async function checkChannelAccess(channelId: string, userId: string, user
 
   const canView = isAdmin || isAnnouncement || !!membership;
   let canPost = canView && (isAnnouncement ? userRole !== 'STUDENT' : (isAdmin || !!membership));
+  if (channel.archived) canPost = false; // kênh đã lưu trữ: chỉ đọc
   if (mutedMembers.has(`${channelId}:${userId}`)) canPost = false;
   if (channelChatLocked.has(channelId) && !isMod) canPost = false;
 

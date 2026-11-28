@@ -8,6 +8,7 @@ import { checkChannelAccess, formatMessage } from '../services/channels';
 import { getDeliveredSeq, setDeliveredSeq } from '../state/delivered';
 import { channelChatLocked, mutedMembers } from '../state/moderation';
 import { onlineUsers } from '../state/presence';
+import { pushNewMessage } from '../services/push';
 
 // ==========================================
 // 3. SOCKET.IO REALTIME
@@ -91,7 +92,9 @@ io.on('connection', (socket: Socket) => {
 
       if (!access.canPost) {
         let errMsg = 'Bạn không có quyền gửi tin trong kênh này';
-        if (access.channel.type === 'ANNOUNCEMENT' && user.role === 'STUDENT') {
+        if (access.channel.archived) {
+          errMsg = 'Kênh đã được lưu trữ, chỉ có thể đọc';
+        } else if (access.channel.type === 'ANNOUNCEMENT' && user.role === 'STUDENT') {
           errMsg = 'Chỉ giảng viên/quản trị viên mới được đăng thông báo';
         } else if (mutedMembers.has(`${channelId}:${user.id}`)) {
           errMsg = 'Bạn đã bị cấm chat trong nhóm này';
@@ -196,6 +199,7 @@ io.on('connection', (socket: Socket) => {
         ackUserIds,
       };
       io.to(`channel:${channelId}`).emit('message:new', formatted);
+      void pushNewMessage(formatted, access.channel); // Web Push cho người đang offline
       ack?.({ ok: true, message: formatted });
     } catch (err: any) {
       ack?.({ ok: false, error: err.message || 'Lỗi gửi tin' });
