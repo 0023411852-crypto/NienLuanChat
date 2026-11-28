@@ -413,6 +413,11 @@ io.on('connection', (socket: Socket) => {
   });
 
   socket.on('disconnect', async () => {
+    // Người dùng có thể còn kết nối khác (tab / thiết bị khác, hoặc kết nối mới sau khi tải lại trang):
+    // chỉ coi là ngoại tuyến khi KHÔNG còn socket nào của họ.
+    const remaining = await io.in(`user:${user.id}`).fetchSockets();
+    if (remaining.length > 0) return;
+
     onlineUsers.delete(user.id);
     io.emit('presence', { userId: user.id, online: false });
 

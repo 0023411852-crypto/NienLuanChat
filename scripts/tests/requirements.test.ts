@@ -149,6 +149,17 @@ async function main() {
   assert.strictEqual(fake.received.length, b2, 'sau khi huỷ đăng ký không còn nhận push');
   ok('Huỷ đăng ký Web Push thì không còn nhận thông báo');
 
+  // 4) Trạng thái online với nhiều kết nối: đóng 1 tab thì vẫn online, đóng hết mới ngoại tuyến
+  const onlineIds = async () => ((await api('/api/channels', gv.token)).data.online as string[]);
+  const tabA = await connect(sv.token), tabB = await connect(sv.token);
+  await sleep(400);
+  assert((await onlineIds()).includes(sv.user.id), 'có kết nối thì phải online');
+  tabA.close(); await sleep(600);
+  assert((await onlineIds()).includes(sv.user.id), 'đóng 1 tab nhưng còn tab kia thì vẫn phải online');
+  tabB.close(); await sleep(600);
+  assert(!(await onlineIds()).includes(sv.user.id), 'đóng hết kết nối thì ngoại tuyến');
+  ok('Online với nhiều tab: đóng 1 tab vẫn online, đóng hết mới ngoại tuyến');
+
   fake.close(); gvSock.close();
   console.log(`\n🎉 ${passed}/${passed} test đạt`);
   process.exit(0);
