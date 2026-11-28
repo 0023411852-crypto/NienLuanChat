@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>KhoaChat - Báo cáo Mốc 2: Chức năng chính chạy được</title>
+<style>
+  @page { size: A4; margin: 10mm 13mm 10mm 13mm; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 8.4pt; line-height: 1.35; color: #1e293b; margin: 0; }
+  .top { display: flex; justify-content: space-between; font-size: 7.5pt; color: #475569; border-bottom: 1.5px solid #1e40af; padding-bottom: 3px; }
+  h1 { font-size: 15pt; margin: 6px 0 0; color: #1e40af; text-align: center; letter-spacing: .3px; }
+  .sub { text-align: center; font-size: 9pt; color: #334155; margin: 1px 0 5px; }
+  .meta { display: flex; justify-content: space-between; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 4px; padding: 4px 8px; font-size: 8pt; margin-bottom: 5px; }
+  h2 { font-size: 9.6pt; margin: 7px 0 3px; color: #0f172a; border-left: 3px solid #2563eb; padding-left: 6px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #cbd5e1; padding: 2.2px 5px; vertical-align: top; text-align: left; }
+  th { background: #1e40af; color: #fff; font-size: 7.8pt; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  .ok { color: #166534; font-weight: 700; white-space: nowrap; }
+  .part { color: #92400e; font-weight: 700; white-space: nowrap; }
+  ul { margin: 1px 0 0; padding-left: 15px; }
+  li { margin-bottom: 1.4px; }
+  .cols { display: flex; gap: 10px; }
+  .cols > div { flex: 1; }
+  .foot { margin-top: 6px; border-top: 1px solid #cbd5e1; padding-top: 3px; font-size: 7.3pt; color: #64748b; display: flex; justify-content: space-between; }
+  code { font-family: Consolas, monospace; font-size: 7.8pt; background: #f1f5f9; padding: 0 2px; border-radius: 2px; }
+</style>
+</head>
+<body>
+  <div class="top"><span>BÁO CÁO NIÊN LUẬN NGÀNH CNTT</span><span>Học kỳ I — Năm học 2026 - 2027</span></div>
+  <h1>KHOACHAT — MỐC 2: CHỨC NĂNG CHÍNH CHẠY ĐƯỢC</h1>
+  <div class="sub">Ứng dụng nhắn tin nội bộ cho lớp học và khoa</div>
+  <div class="meta">
+    <span><strong>Hạn nộp:</strong> Thứ Hai, 30/11/2026</span>
+    <span><strong>SV 1:</strong> Nguyễn Huyền Linh (Frontend &amp; Client)</span>
+    <span><strong>SV 2:</strong> Nguyễn Tấn Phát (Backend &amp; Database)</span>
+  </div>
+
+  <h2>1. Đã làm được (chạy được trên máy, đủ 20/20 chức năng đã đặc tả ở Mốc 1)</h2>
+  <table>
+    <thead><tr><th style="width:21%">Nhóm chức năng</th><th style="width:9%">Trạng thái</th><th>Kết quả chạy được</th></tr></thead>
+    <tbody>
+      <tr><td>Tài khoản &amp; phân quyền</td><td class="ok">Xong</td><td>Đăng ký / đăng nhập (JWT, bcrypt), 3 vai trò Sinh viên – Giảng viên – Quản trị viên; khoá tài khoản thì bị đăng xuất ngay trên mọi thiết bị.</td></tr>
+      <tr><td>Kênh</td><td class="ok">Xong</td><td>Kênh lớp học phần, kênh thông báo (chỉ GV/QTV đăng), nhắn tin riêng 1-1 (mỗi cặp chỉ một kênh), nhóm cộng đồng; kênh lưu trữ chuyển sang chỉ đọc.</td></tr>
+      <tr><td>Nhắn tin realtime</td><td class="ok">Xong</td><td>Socket.IO, chống gửi trùng bằng <code>clientId</code>, “đang soạn tin”, online/offline, số thứ tự tin <code>seq</code> đánh riêng từng kênh.</td></tr>
+      <tr><td>Đồng bộ đã đọc</td><td class="ok">Xong</td><td>Đọc ở thiết bị này thì thiết bị khác của cùng tài khoản tự mất huy hiệu chưa đọc; trạng thái đọc chỉ tiến, không lùi.</td></tr>
+      <tr><td>Không mất tin khi mất mạng</td><td class="ok">Xong</td><td>Hàng đợi outbox trong IndexedDB (kể cả tệp), tự gửi khi có mạng, tải bù tin bị lỡ theo con trỏ từng kênh, xem được tin cũ khi offline.</td></tr>
+      <tr><td>File, ảnh, nhắc tên, ghim</td><td class="ok">Xong</td><td>Kéo thả / dán ảnh, ≤20MB, kiểm tra chữ ký tệp; <code>@tên</code> và <code>@all</code>; ghim tin; trả lời / sửa / thu hồi; “Xoá đoạn chat” phía mình.</td></tr>
+      <tr><td>Tìm kiếm</td><td class="ok">Xong</td><td>Tìm tin nhắn và tệp, không phân biệt hoa thường và dấu tiếng Việt (“de cuong” ra “Đề cương”), chỉ trong kênh mình tham gia.</td></tr>
+      <tr><td>Thông báo</td><td class="ok">Xong</td><td>Toast + âm báo, số chưa đọc trên tiêu đề tab, Notification API, Web Push chuẩn VAPID cho người đang offline; mức thông báo riêng từng kênh.</td></tr>
+      <tr><td>Quản lý người dùng, kênh</td><td class="ok">Xong</td><td>Thêm / sửa / khoá / đặt lại mật khẩu / nhập CSV; tạo, sửa, lưu trữ kênh; thêm bớt thành viên; GV chỉ quản lý lớp mình; thống kê tổng quan.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="cols">
+    <div>
+      <h2>2. Chưa làm được / còn hạn chế</h2>
+      <ul>
+        <li><strong>Web Push</strong> mới kiểm thử bằng máy chủ push giả; chưa thử trên trình duyệt thật nhiều thiết bị, và chỉ chạy trên <code>localhost</code> hoặc HTTPS.</li>
+        <li><strong>Chưa triển khai</strong> lên máy chủ thật; mới chạy cục bộ (Docker PostgreSQL + npm).</li>
+        <li><strong>Chưa mở rộng ngang:</strong> tệp lưu trên đĩa cục bộ; trạng thái cấm chat, đã nhận, liên kết mời, giới hạn tần suất lưu trong bộ nhớ / file JSON.</li>
+        <li>Chưa quét virus tệp tải lên; chưa có “đã xem” từng tin; chưa xem trước PDF trong ứng dụng.</li>
+        <li>Chưa kiểm thử giao diện tự động (mới kiểm thử API và realtime).</li>
+      </ul>
+    </div>
+    <div>
+      <h2>3. Đang vướng ở đâu</h2>
+      <ul>
+        <li><strong>Đổi <code>seq</code> sang theo từng kênh</strong> (theo góp ý của thầy) phải chuyển dữ liệu cũ và sửa luồng tải bù; đã xử lý bằng migration và con trỏ theo kênh, nhưng cần theo dõi thêm khi dữ liệu lớn.</li>
+        <li><strong>Tìm kiếm không dấu</strong> phụ thuộc extension <code>unaccent</code>; nếu DB không bật được sẽ tự lùi về tìm có dấu.</li>
+        <li><strong>Kiểm thử Web Push thật</strong> cần HTTPS và nhiều trình duyệt; chưa có môi trường thử.</li>
+        <li><em>(Nhóm bổ sung khó khăn thực tế của mình tại đây.)</em></li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>4. Minh chứng: kiểm thử và đo đạc</h2>
+  <table>
+    <thead><tr><th style="width:36%">Bộ kiểm thử tự động</th><th style="width:10%">Kết quả</th><th>Nội dung chính</th></tr></thead>
+    <tbody>
+      <tr><td>Realtime &amp; offline (Mốc 1)</td><td class="ok">25/25</td><td>Xác thực handshake, chống trùng, đã đọc 2 tab, tải bù, phân trang, presence</td></tr>
+      <tr><td>Tính năng (tệp, @, ghim, tìm kiếm, quản trị)</td><td class="ok">92/92</td><td>Giới hạn 20MB, quyền xem tệp, ghim theo quyền, CSV, khoá tài khoản</td></tr>
+      <tr><td>Bảo mật / phân quyền</td><td class="ok">6/6</td><td>Chặn truy cập tệp và kênh trái phép, chống XSS qua SVG</td></tr>
+      <tr><td>seq theo kênh, @all, chống trùng DM, xoá đoạn chat</td><td class="ok">8/8</td><td>12 tin gửi đồng thời không trùng seq; 10 yêu cầu mở DM chỉ tạo 1 kênh</td></tr>
+      <tr><td>Yêu cầu của đề: tìm không dấu, kênh lưu trữ, Web Push</td><td class="ok">9/9</td><td>Web Push tới máy chủ push giả: chữ ký VAPID, mã hoá aes128gcm</td></tr>
+    </tbody>
+  </table>
+  <p style="margin:3px 0 0; font-size:7.8pt;"><strong>Số đo thực tế</strong> (localhost, dữ liệu mẫu 124 tin): tìm kiếm p50 ≈ 12 ms, p95 ≈ 16 ms; gửi tin đến khi nhận ack p50 ≈ 25 ms, p95 ≈ 28 ms (chưa gồm độ trễ mạng). Tổng <strong>140 tình huống</strong> tự động đều đạt.</p>
+
+  <div class="foot"><span>KhoaChat – Mốc 2: Chức năng chính chạy được</span><span>Trang 1 / 1</span></div>
+</body>
+</html>

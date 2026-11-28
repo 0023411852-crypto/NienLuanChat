@@ -163,18 +163,17 @@ npm run test:requirements # tìm kiếm không dấu, kênh lưu trữ chỉ đ�
 
 | Vai trò | Email | Mật khẩu | Ghi chú |
 |---|---|---|---|
-| Quản trị viên | `admin@khoachat.edu.vn` | `Admin@123` | Quản trị viên Khoa |
-| Giảng viên | `gv.an@khoachat.edu.vn` | `GiangVien@123` | TS. Nguyễn Văn An — CT101 |
-| Giảng viên | `gv.binh@khoachat.edu.vn` | `GiangVien@123` | ThS. Trần Thị Bình — CT275 |
-| Sinh viên | `sv01@khoachat.edu.vn` | `SinhVien@123` | Lê Minh Châu — CT101, CT275, có tin chưa đọc để demo |
-| Sinh viên | `sv02@khoachat.edu.vn` | `SinhVien@123` | Phạm Quốc Dũng — CT101, CT275 |
-| Sinh viên | `sv03@khoachat.edu.vn` | `SinhVien@123` | Hoàng Thu Hà — CT101, CT275 |
-| Sinh viên | `sv04@khoachat.edu.vn` | `SinhVien@123` | Võ Thanh Hải — CT101 |
-| Sinh viên | `sv05@khoachat.edu.vn` | `SinhVien@123` | Đặng Ngọc Lan — CT101, CT275 |
-| Sinh viên | `sv06@khoachat.edu.vn` | `SinhVien@123` | Bùi Gia Khang — CT275 |
+| Quản trị viên | `admin@khoachat.edu.vn` | `Admin@123` | Văn phòng Khoa CNTT |
+| Giảng viên | `gv.an@khoachat.edu.vn` | `GiangVien@123` | ThS. Nguyễn Văn An — phụ trách CT299-01 |
+| Giảng viên | `gv.mai@khoachat.edu.vn` | `GiangVien@123` | TS. Phạm Thị Mai — phụ trách CT177-02 |
+| Sinh viên | `sv01@khoachat.edu.vn` | `SinhVien@123` | Nguyễn Văn Minh (Lớp trưởng) |
+| Sinh viên | `sv02@khoachat.edu.vn` | `SinhVien@123` | Trần Thị Mỹ Linh (Bí thư) |
+| Sinh viên | `sv03@khoachat.edu.vn` | `SinhVien@123` | Lê Hoàng Cường |
+| Sinh viên | `sv04@khoachat.edu.vn` | `SinhVien@123` | Phạm Thu Dung |
+| Sinh viên | `sv05@khoachat.edu.vn` | `SinhVien@123` | Đỗ Minh Đức |
 
-Kênh mẫu: **Thông báo Khoa CNTT** (mọi người), **CT101 · Lập trình căn bản - Nhóm 01**, **CT275 · Công nghệ Web - Nhóm 02**,
-và tin nhắn riêng giữa `sv01` ↔ `sv02`. Dữ liệu mẫu có sẵn ảnh (lịch thi, slide), PDF đề cương, CSV, tin đã ghim, tin trả lời,
+Kênh mẫu: **Thông báo chung Khoa CNTT** (mọi người), **CT299-01 · Phát triển ứng dụng Web**, **CT177-02 · Cấu trúc dữ liệu & Giải thuật**,
+và tin nhắn riêng giữa `gv.an` ↔ `sv01`. Dữ liệu mẫu có sẵn ảnh (lịch thi, slide), PDF đề cương, CSV, tin đã ghim, tin trả lời,
 @nhắc tên / `@all` và thông báo đã có người xác nhận đọc.
 
 ## Gợi ý demo trước hội đồng
