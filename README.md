@@ -24,7 +24,7 @@ Nhắn tin **thời gian thực**, **đồng bộ trạng thái đã đọc** tr
 - **Đồng bộ đã đọc nhiều thiết bị**: đọc ở tab/máy này thì badge chưa đọc ở tab/máy khác của cùng tài khoản tự mất (phòng `user:<id>`). Trạng thái đọc chỉ tiến lên, không bị lùi.
 - **Chống mất tin khi mất mạng**:
   - Tin soạn khi mất mạng được lưu vào **hàng đợi outbox trong IndexedDB**, hiện trạng thái ⏳ *Đang gửi*, tự gửi khi có mạng lại (kể cả sau khi tải lại trang).
-  - Khi kết nối lại, client gọi REST `/api/sync?after=<seq>` để **tải bù** mọi tin bị lỡ.
+  - Khi kết nối lại, client gọi REST `/api/sync?cursors={"<channelId>":<seq>}` (con trỏ seq của từng kênh) để **tải bù** mọi tin bị lỡ.
   - Danh sách kênh và 50 tin gần nhất mỗi kênh được lưu cục bộ → mở app lúc offline vẫn xem được tin cũ.
   - Tin bị server từ chối (VD: sinh viên đăng vào kênh thông báo) hiện *Gửi thất bại* kèm nút **Thử lại / Xoá**.
 - **Kênh thông báo**: chỉ GIẢNG VIÊN / ADMIN được đăng (kiểm tra ở server; giao diện sinh viên hiện ô khoá).
@@ -130,6 +130,7 @@ npm test                  # chạy cả hai bộ bên dưới
 npm run test:realtime     # 25 tình huống realtime (Milestone 1)
 npm run test:features     # 92 tình huống tính năng Milestone 2
 npm run test:security     # kiểm thử bảo mật / phân quyền (chạy trong thư mục server/)
+npm run test:seq          # seq theo kênh, gửi đồng thời, sync theo con trỏ, @all, chống trùng DM (trong server/)
 ```
 
 - `scripts/test-realtime.ts`: từ chối token sai, gửi/nhận realtime, chống trùng `clientId` (socket & REST), đang soạn tin,
@@ -225,9 +226,9 @@ NienLuanChat-clone/
 ### Cơ sở dữ liệu (Prisma - 7 Models)
 
 - `User` — `role` (STUDENT / LECTURER / ADMIN), `email`, `name`, `password` (bcrypt), `avatar`, `studentCode`, `locked`, `lastSeenAt`.
-- `Channel` — `type` (CLASS / ANNOUNCEMENT / DIRECT / COMMUNITY), `name`, `courseCode`, `description`, `archived` (DM 1-1 được truy vấn quan hệ qua `ChannelMember` không cần trường dư thừa).
+- `Channel` — `type` (CLASS / ANNOUNCEMENT / DIRECT / COMMUNITY), `name`, `courseCode`, `description`, `archived`, `lastSeq` (bộ đếm seq của kênh), `dmKey` (UNIQUE, "idNhỏ:idLớn" của kênh 1-1 để chống trùng) (DM 1-1 được truy vấn quan hệ qua `ChannelMember` không cần trường dư thừa).
 - `ChannelMember` — `role` (OWNER / MODERATOR / MEMBER), `lastReadSeq` (tiến độ đọc tự động cập nhật khi xem kênh), `lastReadMessageId`, `lastReadAt`, `notifyLevel` (DEFAULT / ALL / MENTIONS / NONE).
-- `Message` — `seq` (số tự tăng trong kênh, dùng để phân trang & tải bù), `clientId` (unique, chống gửi trùng), `content`, `type`, `replyToId`, `pinned`/`pinnedAt`/`pinnedById`, `createdAt`, `editedAt`, `deletedAt`.
+- `Message` — `seq` (số thứ tự **riêng từng kênh** 1, 2, 3..., cấp bằng cách tăng nguyên tử `Channel.lastSeq`; `UNIQUE(channelId, seq)`; dùng để phân trang & tải bù), `mentionAll` (tin có @all), `clientId` (unique, chống gửi trùng), `content`, `type`, `replyToId`, `pinned`/`pinnedAt`/`pinnedById`, `createdAt`, `editedAt`, `deletedAt`.
 - `Attachment` — `channelId` (kiểm quyền tải tệp), `messageId`, `uploaderId`, `filename`, `mime`, `size` (tối đa 20MB), `isImage`, `path`, `url`.
 - `Mention` — tin nhắn ↔ người dùng được nhắc tên; khi nhắc `@all`, hệ thống tự động sinh liên kết mention cho toàn bộ thành viên kênh để đếm huy hiệu chính xác.
 - `PushSubscription` — `endpoint`, `p256dh`, `auth` (chuẩn VAPID) để gửi Web Push khi offline.
@@ -264,10 +265,10 @@ Hệ thống cung cấp API tìm kiếm `/api/search`, `/api/search/messages` v�
 | POST | `/api/auth/register` · `/api/auth/login` | Đăng ký / đăng nhập → `{ token, user }` |
 | GET | `/api/auth/me` | Thông tin người dùng hiện tại |
 | GET | `/api/channels` · `/api/channels/:id` | Kênh của tôi (kèm số chưa đọc, tin cuối, thành viên) |
-| GET | `/api/channels/:id/messages?before=<seq>&limit=30` | Lịch sử (tin cũ hơn); `?after=<seq>` để lấy tin mới hơn. `seq` là số tăng toàn cục do PostgreSQL cấp |
+| GET | `/api/channels/:id/messages?before=<seq>&limit=30` | Lịch sử (tin cũ hơn); `?after=<seq>` để lấy tin mới hơn. `seq` đánh số riêng từng kênh |
 | POST | `/api/channels/:id/messages` | Gửi tin qua REST (dự phòng, cũng chống trùng `clientId`) |
 | POST | `/api/channels/:id/read` | Đánh dấu đã đọc |
-| GET | `/api/sync?after=<seq>` | Tải bù mọi tin bị lỡ + danh sách kênh mới nhất |
+| GET | `/api/sync?cursors={"<channelId>":<seq>}` | Tải bù tin bị lỡ theo con trỏ từng kênh + danh sách kênh mới nhất |
 | GET | `/api/friends` · `/api/users` · POST `/api/direct` | Danh bạ nội bộ (loại trừ tài khoản hiện tại và tài khoản bị khoá) · danh sách người dùng · mở/tạo tin nhắn riêng; không có luồng kết bạn |
 | GET | `/api/channels/:id/messages?around=<messageId>` | Ngữ cảnh quanh một tin (nhảy tới tin) |
 | PATCH · DELETE | `/api/messages/:id` | Sửa · xoá tin |

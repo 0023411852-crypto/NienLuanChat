@@ -216,6 +216,9 @@
     margin-left: 8px;
   }
 
+  .cn-status { font-size: 7pt; padding: 1px 6px; border-radius: 10px; font-weight: 700; white-space: nowrap; margin-left: 6px; background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+  .cn-status.doing { background: #fef9c3; color: #854d0e; border-color: #fde047; }
+  .cn-right { display: flex; align-items: center; flex-shrink: 0; }
   .actor-student { background: #dbeafe; color: #1e40af; border: 1px solid #bfdbfe; }
   .actor-lecturer { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
   .actor-admin { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
@@ -349,86 +352,87 @@
         Hệ thống KhoaChat được thiết kế gồm 20 chức năng trọng tâm, phân quyền chặt chẽ cho 3 đối tượng tác nhân: <strong>Sinh viên</strong>, <strong>Giảng viên</strong> và <strong>Quản trị viên</strong>. Định dạng theo đúng yêu cầu: <em>[Mã CN] – [Tên chức năng] – [Đối tượng sử dụng]</em>:
       </p>
 
+      <p style="margin:0 0 4px; font-size:7.5pt; color:#475569;"><strong>Trạng thái</strong> (cập nhật 28/11/2026, đối chiếu với mã nguồn và bộ kiểm thử tự động): <span class="cn-status">Đã xong</span> chức năng đã cài đặt và chạy được; <span class="cn-status doing">Đang làm</span> đang cài đặt dở; CN12 mới tìm được theo chuỗi con, chưa bỏ dấu tiếng Việt; chưa có chức năng nào ở trạng thái "Chưa làm".</p>
       <ul class="cn-list">
         <li>
           <div class="cn-left"><span class="cn-code">CN01</span><span class="cn-sep">–</span><span class="cn-name">Đăng ký tài khoản người dùng mới</span></div>
-          <span class="cn-actor actor-student">Sinh viên, Giảng viên</span>
+          <span class="cn-right"><span class="cn-actor actor-student">Sinh viên, Giảng viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN02</span><span class="cn-sep">–</span><span class="cn-name">Đăng nhập, đăng xuất và quản lý phiên làm việc</span></div>
-          <span class="cn-actor actor-all">Sinh viên, Giảng viên, Quản trị viên</span>
+          <span class="cn-right"><span class="cn-actor actor-all">Sinh viên, Giảng viên, Quản trị viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN03</span><span class="cn-sep">–</span><span class="cn-name">Khóa tài khoản và thu hồi phiên truy cập tức thời</span></div>
-          <span class="cn-actor actor-admin">Quản trị viên</span>
+          <span class="cn-right"><span class="cn-actor actor-admin">Quản trị viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN04</span><span class="cn-sep">–</span><span class="cn-name">Xem danh sách kênh thảo luận và lớp học phần</span></div>
-          <span class="cn-actor actor-all">Tất cả người dùng đã đăng nhập</span>
+          <span class="cn-right"><span class="cn-actor actor-all">Tất cả người dùng đã đăng nhập</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN05</span><span class="cn-sep">–</span><span class="cn-name">Tạo và mở cuộc trò chuyện trực tiếp riêng (1-1)</span></div>
-          <span class="cn-actor actor-student">Sinh viên, Giảng viên</span>
+          <span class="cn-right"><span class="cn-actor actor-student">Sinh viên, Giảng viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN06</span><span class="cn-sep">–</span><span class="cn-name">Gửi và nhận tin nhắn thời gian thực (Realtime chat)</span></div>
-          <span class="cn-actor actor-all">Sinh viên, Giảng viên, Quản trị viên</span>
+          <span class="cn-right"><span class="cn-actor actor-all">Sinh viên, Giảng viên, Quản trị viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN07</span><span class="cn-sep">–</span><span class="cn-name">Hiển thị trạng thái đang soạn tin và người dùng trực tuyến</span></div>
-          <span class="cn-actor actor-all">Tất cả người dùng đã đăng nhập</span>
+          <span class="cn-right"><span class="cn-actor actor-all">Tất cả người dùng đã đăng nhập</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN08</span><span class="cn-sep">–</span><span class="cn-name">Lưu hàng đợi outbox khi mất mạng và tự động đồng bộ bù</span></div>
-          <span class="cn-actor actor-student">Sinh viên, Giảng viên</span>
+          <span class="cn-right"><span class="cn-actor actor-student">Sinh viên, Giảng viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN09</span><span class="cn-sep">–</span><span class="cn-name">Gửi, đính kèm và xem trước hình ảnh, tệp tin học tập</span></div>
-          <span class="cn-actor actor-student">Sinh viên, Giảng viên</span>
+          <span class="cn-right"><span class="cn-actor actor-student">Sinh viên, Giảng viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN10</span><span class="cn-sep">–</span><span class="cn-name">Nhắc tên thành viên (@mention) và thông báo toàn kênh (@all)</span></div>
-          <span class="cn-actor actor-all">Sinh viên, Giảng viên, Quản trị viên</span>
+          <span class="cn-right"><span class="cn-actor actor-all">Sinh viên, Giảng viên, Quản trị viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN11</span><span class="cn-sep">–</span><span class="cn-name">Ghim tin nhắn, trả lời trích dẫn, sửa và thu hồi tin</span></div>
-          <span class="cn-actor actor-all">Người gửi, Giảng viên, Quản trị viên</span>
+          <span class="cn-right"><span class="cn-actor actor-all">Người gửi, Giảng viên, Quản trị viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
-          <div class="cn-left"><span class="cn-code">CN12</span><span class="cn-sep">–</span><span class="cn-name">Tìm kiếm tin nhắn không dấu và tìm kiếm tệp tài liệu</span></div>
-          <span class="cn-actor actor-all">Tất cả người dùng đã đăng nhập</span>
+          <div class="cn-left"><span class="cn-code">CN12</span><span class="cn-sep">–</span><span class="cn-name">Tìm kiếm tin nhắn và tệp tài liệu (bỏ dấu tiếng Việt: chưa có)</span></div>
+          <span class="cn-right"><span class="cn-actor actor-all">Tất cả người dùng đã đăng nhập</span><span class="cn-status doing">Đang làm</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN13</span><span class="cn-sep">–</span><span class="cn-name">Cấu hình mức độ thông báo theo từng kênh</span></div>
-          <span class="cn-actor actor-all">Tất cả người dùng đã đăng nhập</span>
+          <span class="cn-right"><span class="cn-actor actor-all">Tất cả người dùng đã đăng nhập</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN14</span><span class="cn-sep">–</span><span class="cn-name">Thông báo đẩy đa kênh (In-app Toast, Browser Notification, Web Push)</span></div>
-          <span class="cn-actor actor-all">Tất cả người dùng đã đăng nhập</span>
+          <span class="cn-right"><span class="cn-actor actor-all">Tất cả người dùng đã đăng nhập</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN15</span><span class="cn-sep">–</span><span class="cn-name">Tự động ghi nhận đã đọc khi xem tin và thống kê lượt xem thông báo</span></div>
-          <span class="cn-actor actor-student">Sinh viên, Giảng viên</span>
+          <span class="cn-right"><span class="cn-actor actor-student">Sinh viên, Giảng viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN16</span><span class="cn-sep">–</span><span class="cn-name">Quản lý danh sách thành viên trong lớp học phần và kênh chat</span></div>
-          <span class="cn-actor actor-lecturer">Giảng viên, Quản trị viên</span>
+          <span class="cn-right"><span class="cn-actor actor-lecturer">Giảng viên, Quản trị viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN17</span><span class="cn-sep">–</span><span class="cn-name">Quản trị người dùng, phân vai trò và nhập danh sách qua CSV</span></div>
-          <span class="cn-actor actor-admin">Quản trị viên</span>
+          <span class="cn-right"><span class="cn-actor actor-admin">Quản trị viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN18</span><span class="cn-sep">–</span><span class="cn-name">Quản lý kênh học tập (Tạo, chỉnh sửa, lưu trữ, khôi phục, xóa)</span></div>
-          <span class="cn-actor actor-lecturer">Giảng viên, Quản trị viên</span>
+          <span class="cn-right"><span class="cn-actor actor-lecturer">Giảng viên, Quản trị viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN19</span><span class="cn-sep">–</span><span class="cn-name">Xem thống kê đo lường hoạt động và biểu đồ tương tác</span></div>
-          <span class="cn-actor actor-admin">Quản trị viên</span>
+          <span class="cn-right"><span class="cn-actor actor-admin">Quản trị viên</span><span class="cn-status">Đã xong</span></span>
         </li>
         <li>
           <div class="cn-left"><span class="cn-code">CN20</span><span class="cn-sep">–</span><span class="cn-name">Bảo mật hệ thống bằng JWT, phân quyền RBAC và kiểm tra chữ ký tệp</span></div>
-          <span class="cn-actor actor-admin">Hệ thống / Quản trị viên</span>
+          <span class="cn-right"><span class="cn-actor actor-admin">Hệ thống / Quản trị viên</span><span class="cn-status">Đã xong</span></span>
         </li>
       </ul>
     </div>
@@ -561,6 +565,8 @@
           </g>
 
           <!-- Association Lines: Sinh vien -->
+          <line x1="110" y1="155" x2="453" y2="90" stroke="#94a3b8" stroke-width="1.2"/>
+          <line x1="110" y1="155" x2="453" y2="146" stroke="#94a3b8" stroke-width="1.2"/>
           <line x1="110" y1="155" x2="203" y2="90" stroke="#94a3b8" stroke-width="1.2"/>
           <line x1="110" y1="155" x2="203" y2="146" stroke="#94a3b8" stroke-width="1.2"/>
           <line x1="110" y1="155" x2="203" y2="202" stroke="#94a3b8" stroke-width="1.2"/>
@@ -570,6 +576,8 @@
           <line x1="110" y1="155" x2="203" y2="426" stroke="#94a3b8" stroke-width="1.2"/>
 
           <!-- Association Lines: Giang vien -->
+          <line x1="110" y1="350" x2="453" y2="90" stroke="#d97706" stroke-width="1.2"/>
+          <line x1="110" y1="350" x2="453" y2="146" stroke="#d97706" stroke-width="1.2"/>
           <line x1="110" y1="350" x2="203" y2="90" stroke="#d97706" stroke-width="1.2"/>
           <line x1="110" y1="350" x2="203" y2="146" stroke="#d97706" stroke-width="1.2"/>
           <line x1="110" y1="350" x2="203" y2="258" stroke="#d97706" stroke-width="1.2"/>
@@ -581,6 +589,7 @@
 
           <!-- Association Lines: Quan tri vien -->
           <line x1="730" y1="250" x2="637" y2="90" stroke="#dc2626" stroke-width="1.2"/>
+          <line x1="730" y1="250" x2="637" y2="146" stroke="#dc2626" stroke-width="1.2"/>
           <line x1="730" y1="250" x2="637" y2="202" stroke="#dc2626" stroke-width="1.2"/>
           <line x1="730" y1="250" x2="637" y2="258" stroke="#dc2626" stroke-width="1.2"/>
           <line x1="730" y1="250" x2="637" y2="314" stroke="#dc2626" stroke-width="1.2"/>
@@ -636,7 +645,7 @@
 
           <!-- Channel Table -->
           <g transform="translate(260, 20)" filter="url(#erd-card-shadow)">
-            <rect x="0" y="0" width="165" height="150" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+            <rect x="0" y="0" width="165" height="182" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
             <path d="M 0 6 Q 0 0 6 0 L 159 0 Q 165 0 165 6 L 165 24 L 0 24 Z" fill="#1e40af"/>
             <text x="82" y="16" fill="#ffffff" font-weight="700" text-anchor="middle">Channel (Kênh chat)</text>
             <text x="8" y="42" fill="#b45309" font-weight="700">PK  id : UUID</text>
@@ -645,7 +654,9 @@
             <text x="8" y="90" fill="#334155">description : String?</text>
             <text x="8" y="106" fill="#334155">courseCode : String?</text>
             <text x="8" y="122" fill="#334155">archived : Boolean = false</text>
-            <text x="8" y="138" fill="#64748b" font-size="7pt">createdAt, updatedAt</text>
+            <text x="8" y="138" fill="#059669" font-weight="700">lastSeq : Int = 0</text>
+            <text x="8" y="154" fill="#6b21a8" font-weight="700">UK  dmKey : String?</text>
+            <text x="8" y="172" fill="#64748b" font-size="7pt">createdAt, updatedAt</text>
           </g>
 
           <!-- ChannelMember Table -->
@@ -678,11 +689,11 @@
 
           <!-- Message Table -->
           <g transform="translate(260, 240)" filter="url(#erd-card-shadow)">
-            <rect x="0" y="0" width="175" height="210" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+            <rect x="0" y="0" width="175" height="244" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
             <path d="M 0 6 Q 0 0 6 0 L 169 0 Q 175 0 175 6 L 175 24 L 0 24 Z" fill="#0f172a"/>
             <text x="87" y="16" fill="#ffffff" font-weight="700" text-anchor="middle">Message (Tin nhắn)</text>
             <text x="8" y="42" fill="#b45309" font-weight="700">PK  id : UUID</text>
-            <text x="8" y="58" fill="#059669" font-weight="700">seq : Int (auto-incr)</text>
+            <text x="8" y="58" fill="#059669" font-weight="700">seq : Int (đánh số theo kênh)</text>
             <text x="8" y="74" fill="#6b21a8" font-weight="700">UK  clientId : String</text>
             <text x="8" y="90" fill="#1d4ed8" font-weight="700">FK  channelId : UUID</text>
             <text x="8" y="106" fill="#1d4ed8" font-weight="700">FK  senderId : UUID</text>
@@ -691,7 +702,9 @@
             <text x="8" y="154" fill="#334155">type : MessageType</text>
             <text x="8" y="170" fill="#334155">content : String</text>
             <text x="8" y="186" fill="#334155">pinned : Boolean = false</text>
-            <text x="8" y="202" fill="#64748b" font-size="7pt">createdAt, editedAt, deletedAt</text>
+            <text x="8" y="202" fill="#334155">mentionAll : Boolean = false</text>
+            <text x="8" y="218" fill="#6b21a8" font-weight="600">UK (channelId, seq)</text>
+            <text x="8" y="236" fill="#64748b" font-size="7pt">createdAt, editedAt, deletedAt</text>
           </g>
 
           <!-- Attachment Table -->
@@ -723,8 +736,8 @@
 
           <!-- ERD Relationship Connectors -->
           <!-- Channel to Message (1:N) -->
-          <line x1="342" y1="170" x2="342" y2="240" stroke="#3b82f6" stroke-width="1.8"/>
-          <text x="348" y="205" fill="#1d4ed8" font-size="8pt" font-weight="700">1 : N</text>
+          <line x1="342" y1="202" x2="342" y2="240" stroke="#3b82f6" stroke-width="1.8"/>
+          <text x="348" y="226" fill="#1d4ed8" font-size="8pt" font-weight="700">1 : N</text>
 
           <!-- User to Message (1:N) -->
           <path d="M 115 195 L 115 320 L 260 320" fill="none" stroke="#3b82f6" stroke-width="1.6"/>
@@ -742,7 +755,30 @@
           <text x="445" y="305" fill="#1d4ed8" font-size="7.5pt" font-weight="700">1 : N</text>
 
           <!-- Message to Mention (1:N) -->
-          <line x1="435" y1="350" x2="685" y2="270" stroke="#7e22ce" stroke-width="1.4"/>
+          <path d="M 435 458 L 755 458 L 755 360" fill="none" stroke="#7e22ce" stroke-width="1.4"/>
+          <text x="600" y="452" fill="#7e22ce" font-size="7.5pt" font-weight="700">1 : N</text>
+
+
+          <!-- User to Message (pinnedBy, 1:N) -->
+          <path d="M 70 195 L 70 345 L 260 345" fill="none" stroke="#3b82f6" stroke-width="1.3" stroke-dasharray="4,2"/>
+          <text x="75" y="340" fill="#1d4ed8" font-size="7pt" font-weight="600">pinnedBy</text>
+          <text x="120" y="332" fill="#1d4ed8" font-size="7pt" font-weight="600">sender</text>
+
+          <!-- Message to Message (replyTo, tu tham chieu 1:N) -->
+          <path d="M 435 268 L 462 268 L 462 288 L 435 288" fill="none" stroke="#0f172a" stroke-width="1.3"/>
+          <text x="440" y="262" fill="#0f172a" font-size="7pt" font-weight="600">replyTo</text>
+
+          <!-- Channel to Attachment (1:N) -->
+          <path d="M 410 202 L 410 230 L 600 230 L 600 240" fill="none" stroke="#3b82f6" stroke-width="1.3"/>
+          <text x="520" y="227" fill="#1d4ed8" font-size="7pt" font-weight="600">1 : N</text>
+
+          <!-- User to Attachment (uploader, 1:N) -->
+          <path d="M 150 195 L 150 222 L 530 222 L 530 240" fill="none" stroke="#3b82f6" stroke-width="1.3" stroke-dasharray="4,2"/>
+          <text x="440" y="219" fill="#1d4ed8" font-size="7pt" font-weight="600">uploader</text>
+
+          <!-- User to Mention (nguoi duoc nhac, 1:N) -->
+          <path d="M 185 195 L 185 213 L 735 213 L 735 240" fill="none" stroke="#7e22ce" stroke-width="1.3" stroke-dasharray="4,2"/>
+          <text x="700" y="209" fill="#7e22ce" font-size="7pt" font-weight="600">1 : N</text>
 
           <!-- User to PushSubscription (1:N) -->
           <path d="M 115 20 L 115 8 L 755 8 L 755 20" fill="none" stroke="#64748b" stroke-width="1.3"/>
@@ -806,8 +842,8 @@
             <td>
               <span class="tag tag-pk">PK</span> id (UUID)
             </td>
-            <td>type (CLASS, ANNOUNCEMENT, DIRECT, COMMUNITY), name, description, courseCode, avatar, archived</td>
-            <td>Type phân loại mục đích kênh; cờ <code>archived</code> phục vụ lưu trữ lớp học khi kết thúc học kỳ.</td>
+            <td>type (CLASS, ANNOUNCEMENT, DIRECT, COMMUNITY), name, description, courseCode, avatar, archived, <code>lastSeq</code> (bộ đếm seq của kênh), <code>dmKey</code></td>
+            <td>Cờ <code>archived</code> lưu trữ lớp khi hết học kỳ. <span class="tag tag-uk">UNIQUE(dmKey)</span> với <code>dmKey</code> = "idNhỏ:idLớn" của kênh 1-1 &rArr; một cặp người dùng chỉ có đúng một kênh DIRECT.</td>
           </tr>
           <tr>
             <td><strong>ChannelMember</strong><br><span style="font-size:7.5pt; color:#64748b;">(Thành viên kênh)</span></td>
@@ -827,8 +863,8 @@
               <span class="tag tag-fk">FK</span> channelId, senderId<br>
               <span class="tag tag-fk">FK</span> replyToId, pinnedById
             </td>
-            <td>seq (số thứ tự tự tăng trong kênh), type (TEXT, FILE, IMAGE, SYSTEM), content, pinned, deletedAt</td>
-            <td>Chống trùng lặp tin bằng <code>clientId</code>; index (channelId, seq) hỗ trợ tải bù tin tức thời; tính đã đọc khi lastReadSeq &ge; seq.</td>
+            <td>seq (số thứ tự <strong>riêng từng kênh</strong>: 1, 2, 3...), type (TEXT, FILE, IMAGE, SYSTEM), content, <code>mentionAll</code> (tin có @all), pinned, deletedAt</td>
+            <td>Chống trùng tin bằng <code>clientId</code>; <span class="tag tag-uk">UNIQUE(channelId, seq)</span>: seq cấp bằng cách tăng nguyên tử <code>Channel.lastSeq</code> trong CSDL nên gửi đồng thời không trùng; đã đọc khi lastReadSeq &ge; seq; tải bù theo con trỏ từng kênh.</td>
           </tr>
           <tr>
             <td><strong>Attachment</strong><br><span style="font-size:7.5pt; color:#64748b;">(Tệp đính kèm)</span></td>
@@ -865,7 +901,7 @@
       </table>
 
       <div class="info-callout">
-        <strong>Cơ chế tự động đồng bộ đã đọc & Tìm kiếm tối ưu:</strong> Hệ thống tự động ghi nhận trạng thái đã đọc khi thành viên mở xem kênh (cập nhật <code>ChannelMember.lastReadSeq</code> tiến lên mức mới nhất, không cần thao tác bấm thủ công). Giảng viên có thể xem thống kê danh sách thành viên đã đọc hoặc chưa đọc thông báo lớp (xác định qua điều kiện <code>lastReadSeq &ge; msg.seq</code>). Cột <code>content</code> được lập chỉ mục <code>tsvector</code> + <code>unaccent</code> cho phép tìm kiếm tiếng Việt không dấu dưới 5ms.
+        <strong>Cơ chế tự động đồng bộ đã đọc & Tìm kiếm tối ưu:</strong> Hệ thống tự động ghi nhận trạng thái đã đọc khi thành viên mở xem kênh (cập nhật <code>ChannelMember.lastReadSeq</code> tiến lên mức mới nhất, không cần thao tác bấm thủ công). Giảng viên có thể xem thống kê danh sách thành viên đã đọc hoặc chưa đọc thông báo lớp (xác định qua điều kiện <code>lastReadSeq &ge; msg.seq</code>). Tìm kiếm tin nhắn hiện dùng so khớp chuỗi không phân biệt hoa thường của Prisma (<code>contains</code>, <code>mode: insensitive</code>) trong phạm vi các kênh người dùng tham gia; tìm kiếm bỏ dấu tiếng Việt (tsvector/unaccent) là hướng phát triển. <strong>Số đo thực tế</strong> (localhost, DB mẫu 124 tin, 200 lượt tìm): p50 &asymp; 7 ms, p95 &asymp; 12 ms.
       </div>
     </div>
 
@@ -911,7 +947,7 @@
           <tr>
             <td><strong>Truyền thông Realtime</strong></td>
             <td><strong>Socket.IO 4</strong> (Room & Namespace)</td>
-            <td>Độ trễ thấp (&lt;10ms), tự kết nối lại, xác thực lúc bắt tay, phân phòng theo kênh và người dùng.</td>
+            <td>Độ trễ thấp (đo trên localhost: gửi tin &rarr; nhận ack p50 &asymp; 25 ms, p95 &asymp; 42 ms; chưa gồm độ trễ mạng), tự kết nối lại, xác thực lúc bắt tay, phân phòng theo kênh và người dùng.</td>
           </tr>
           <tr>
             <td><strong>Cơ sở dữ liệu & ORM</strong></td>
