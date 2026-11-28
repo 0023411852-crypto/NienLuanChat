@@ -1,0 +1,628 @@
+/** Quản trị: thống kê, người dùng, kênh, thành viên */
+import { Router } from 'express';
+import { io } from '../core/context';
+import { prisma } from '../db/prisma';
+import { AuthenticatedRequest, hashPassword, requireAuth } from '../middleware/auth';
+import { getFormattedChannel } from '../services/channels';
+import { channelChatLocked, mutedMembers, saveModerationData } from '../state/moderation';
+import { onlineUsers } from '../state/presence';
+
+const router = Router();
+
+// Admin endpoints - Thống kê hệ thống
+router.get('/api/admin/stats', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (req.user!.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền xem thống kê' });
+  }
+
+  try {
+    const [
+      usersByRole,
+      lockedUsers,
+      channelsByType,
+      archivedChannels,
+      messagesCount,
+      filesCount,
+      filesSizeAgg,
+      pushSubscriptionsCount,
+    ] = await Promise.all([
+      prisma.user.groupBy({ by: ['role'], _count: { id: true } }),
+      prisma.user.count({ where: { locked: true } }),
+      prisma.channel.groupBy({ by: ['type'], _count: { id: true } }),
+      prisma.channel.count({ where: { archived: true } }),
+      prisma.message.count(),
+      prisma.attachment.count(),
+      prisma.attachment.aggregate({ _sum: { size: true } }),
+      prisma.pushSubscription.count(),
+    ]);
+
+    const users: Record<string, number> = {};
+    usersByRole.forEach((u) => {
+      users[u.role] = u._count.id;
+    });
+
+    const channels: Record<string, number> = {};
+    channelsByType.forEach((c) => {
+      channels[c.type] = c._count.id;
+    });
+
+    // Tin nhắn hôm nay
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const messagesToday = await prisma.message.count({
+      where: { createdAt: { gte: todayStart } },
+    });
+
+    // Tin nhắn 7 ngày gần đây
+    const sevenDaysAgo = new Date();
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+    sevenDaysAgo.setHours(0, 0, 0, 0);
+
+    const recentMessages = await prisma.message.findMany({
+      where: { createdAt: { gte: sevenDaysAgo } },
+      select: { createdAt: true, channelId: true },
+    });
+
+    const dayMap: Record<string, number> = {};
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(sevenDaysAgo);
+      d.setDate(d.getDate() + i);
+      const dayStr = d.toISOString().slice(0, 10);
+      dayMap[dayStr] = 0;
+    }
+    recentMessages.forEach((m) => {
+      const dayStr = m.createdAt.toISOString().slice(0, 10);
+      if (dayMap[dayStr] !== undefined) dayMap[dayStr]++;
+    });
+    const messagesPerDay = Object.entries(dayMap).map(([day, count]) => ({ day, count }));
+
+    // Kênh sôi nổi nhất 7 ngày
+    const channelCounts: Record<string, number> = {};
+    recentMessages.forEach((m) => {
+      channelCounts[m.channelId] = (channelCounts[m.channelId] || 0) + 1;
+    });
+    const sortedChannels = Object.entries(channelCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5);
+
+    const topChannelDetails = await prisma.channel.findMany({
+      where: { id: { in: sortedChannels.map(([cid]) => cid) } },
+      select: { id: true, name: true, courseCode: true, type: true },
+    });
+    const topChannels = sortedChannels.map(([cid, n]) => {
+      const ch = topChannelDetails.find((c) => c.id === cid);
+      return {
+        id: cid,
+        name: ch?.name || 'Kênh',
+        courseCode: ch?.courseCode || null,
+        type: ch?.type || 'CLASS',
+        n,
+      };
+    });
+
+    res.json({
+      users,
+      lockedUsers,
+      channels,
+      archivedChannels,
+      messages: messagesCount,
+      messagesToday,
+      files: filesCount,
+      filesSize: filesSizeAgg._sum.size || 0,
+      online: onlineUsers.size,
+      pushSubscriptions: pushSubscriptionsCount,
+      messagesPerDay,
+      topChannels,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Lỗi lấy dữ liệu thống kê' });
+  }
+});
+
+router.get('/api/admin/overview', requireAuth, async (_req, res) => {
+  const [usersCount, channelsCount, messagesCount] = await Promise.all([
+    prisma.user.count(),
+    prisma.channel.count(),
+    prisma.message.count(),
+  ]);
+  res.json({
+    usersCount,
+    channelsCount,
+    messagesCount,
+    onlineCount: onlineUsers.size,
+  });
+});
+
+router.get('/api/admin/users', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (req.user!.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền xem danh sách tài khoản' });
+  }
+
+  const q = ((req.query.q as string) || '').trim();
+  const role = req.query.role as any;
+  const locked = req.query.locked === 'true' ? true : req.query.locked === 'false' ? false : undefined;
+  const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
+  const pageSize = Math.max(1, Math.min(100, parseInt(req.query.pageSize as string, 10) || 15));
+
+  const where: any = {};
+  if (role) where.role = role;
+  if (locked !== undefined) where.locked = locked;
+  if (q) {
+    where.OR = [
+      { name: { contains: q, mode: 'insensitive' } },
+      { email: { contains: q, mode: 'insensitive' } },
+      { studentCode: { contains: q, mode: 'insensitive' } },
+    ];
+  }
+
+  const [total, userList] = await Promise.all([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      include: {
+        _count: {
+          select: { messages: true, memberships: true },
+        },
+      },
+    }),
+  ]);
+
+  const users = userList.map((u) => ({
+    id: u.id,
+    email: u.email,
+    name: u.name,
+    role: u.role,
+    studentCode: u.studentCode,
+    avatar: u.avatar,
+    locked: u.locked,
+    lastSeenAt: u.lastSeenAt ? u.lastSeenAt.toISOString() : null,
+    createdAt: u.createdAt.toISOString(),
+    online: onlineUsers.has(u.id),
+    _count: u._count,
+  }));
+
+  res.json({ users, total, pageSize });
+});
+
+router.post('/api/admin/users', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (req.user!.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền tạo người dùng' });
+  }
+  const { name, email, role, studentCode, password } = req.body;
+  const pw = password || 'KhoaChat@123';
+  const user = await prisma.user.create({
+    data: {
+      name,
+      email,
+      role: role || 'STUDENT',
+      studentCode: studentCode || null,
+      password: hashPassword(pw),
+    },
+  });
+  res.json({ user, password: pw });
+});
+
+router.post('/api/admin/users/:id/reset-password', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (req.user!.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền đặt lại mật khẩu' });
+  }
+
+  const randomChars = Math.random().toString(36).slice(-6);
+  const newPassword = `Khoa@${randomChars}`;
+
+  await prisma.user.update({
+    where: { id: req.params.id },
+    data: { password: hashPassword(newPassword) },
+  });
+
+  res.json({ password: newPassword });
+});
+
+router.patch('/api/admin/users/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (req.user!.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền chỉnh sửa tài khoản' });
+  }
+  const { name, email, role, studentCode, locked } = req.body;
+  const user = await prisma.user.update({
+    where: { id: req.params.id },
+    data: {
+      name: name !== undefined ? name : undefined,
+      email: email !== undefined ? email : undefined,
+      role: role !== undefined ? role : undefined,
+      studentCode: studentCode !== undefined ? studentCode : undefined,
+      locked: locked !== undefined ? locked : undefined,
+    },
+  });
+  if (locked) {
+    io.to(`user:${user.id}`).emit('session:revoked');
+  }
+  res.json({ user });
+});
+
+router.post('/api/admin/users/import', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (req.user!.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền nhập tài khoản' });
+  }
+  const { csv, defaultPassword, channelId } = req.body;
+  if (!csv) return res.status(400).json({ error: 'Nội dung CSV rỗng' });
+
+  const lines = (csv as string).split('\n').map((l) => l.trim()).filter(Boolean);
+  let created = 0;
+  let addedToChannel = 0;
+  const skipped: any[] = [];
+  const pw = defaultPassword || 'SinhVien@123';
+
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].split(/[,;]/).map((p) => p.trim());
+    if (i === 0 && parts[0].toLowerCase().includes('email')) continue; // header
+    const [email, name, studentCode] = parts;
+    if (!email || !name) {
+      skipped.push({ line: i + 1, email: email || 'unknown', reason: 'Thiếu email hoặc tên' });
+      continue;
+    }
+    try {
+      let u = await prisma.user.findUnique({ where: { email } });
+      if (!u) {
+        u = await prisma.user.create({
+          data: {
+            email,
+            name,
+            studentCode: studentCode || null,
+            role: 'STUDENT',
+            password: hashPassword(pw),
+          },
+        });
+        created++;
+      }
+      if (channelId) {
+        await prisma.channelMember.upsert({
+          where: { channelId_userId: { channelId, userId: u.id } },
+          create: { channelId, userId: u.id, role: 'MEMBER' },
+          update: {},
+        });
+        addedToChannel++;
+      }
+    } catch (e: any) {
+      skipped.push({ line: i + 1, email, reason: e.message });
+    }
+  }
+
+  res.json({ created, skipped, addedToChannel });
+});
+
+router.get('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const type = req.query.type as string | undefined;
+  const archived = req.query.archived === 'true' ? true : req.query.archived === 'false' ? false : undefined;
+  const q = ((req.query.q as string) || '').trim();
+
+  let where: any = {};
+  if (type) where.type = type;
+  if (archived !== undefined) where.archived = archived;
+  if (q) {
+    where.OR = [
+      { name: { contains: q, mode: 'insensitive' } },
+      { courseCode: { contains: q, mode: 'insensitive' } },
+    ];
+  }
+
+  // Nếu người gọi là LECTURER, chỉ hiện các kênh họ quản lý hoặc làm thành viên
+  if (req.user!.role === 'LECTURER') {
+    where.members = { some: { userId: req.user!.id } };
+  }
+
+  const rawChannels = await prisma.channel.findMany({
+    where,
+    include: {
+      members: { include: { user: true } },
+      _count: { select: { messages: true, members: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  const channels = rawChannels.map((c) => ({
+    id: c.id,
+    type: c.type,
+    name: c.name,
+    courseCode: c.courseCode,
+    description: c.description,
+    archived: c.archived,
+    createdAt: c.createdAt.toISOString(),
+    memberCount: c._count.members,
+    messageCount: c._count.messages,
+    managers: c.members
+      .filter((m) => m.role === 'OWNER' || m.role === 'MODERATOR')
+      .map((m) => ({ id: m.user.id, name: m.user.name, role: m.role })),
+  }));
+
+  res.json({ channels });
+});
+
+router.post('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const { type, name, courseCode, description, ownerIds, addAllUsers } = req.body;
+  const channel = await prisma.channel.create({
+    data: {
+      type: type || 'CLASS',
+      name,
+      courseCode: courseCode || null,
+      description: description || null,
+      members: {
+        create: [
+          { userId: req.user!.id, role: 'OWNER' },
+          ...(ownerIds || []).filter((id: string) => id !== req.user!.id).map((id: string) => ({ userId: id, role: 'OWNER' })),
+        ],
+      },
+    },
+  });
+
+  if (addAllUsers) {
+    const allUsers = await prisma.user.findMany({ where: { locked: false }, select: { id: true } });
+    for (const u of allUsers) {
+      await prisma.channelMember.upsert({
+        where: { channelId_userId: { channelId: channel.id, userId: u.id } },
+        create: { channelId: channel.id, userId: u.id, role: 'MEMBER' },
+        update: {},
+      }).catch(() => {});
+    }
+  }
+
+  const ch = await getFormattedChannel(channel.id, req.user!.id, req.user!.role);
+  res.json({ channel: ch });
+});
+
+router.patch('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const { name, description, courseCode, archived } = req.body;
+  const updated = await prisma.channel.update({
+    where: { id: req.params.id },
+    data: {
+      name: name !== undefined ? name : undefined,
+      description: description !== undefined ? description : undefined,
+      courseCode: courseCode !== undefined ? courseCode : undefined,
+      archived: archived !== undefined ? archived : undefined,
+    },
+  });
+  io.to(`channel:${updated.id}`).emit('channel:changed', { channelId: updated.id });
+  const ch = await getFormattedChannel(updated.id, req.user!.id, req.user!.role);
+  res.json({ channel: ch });
+});
+
+router.delete('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const channel = await prisma.channel.findUnique({
+    where: { id: req.params.id },
+    include: { members: true },
+  });
+  if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
+
+  const myMembership = channel.members.find((m) => m.userId === req.user!.id);
+  const canDelete = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER';
+  if (!canDelete) {
+    return res.status(403).json({ error: 'Chỉ chủ nhóm hoặc quản trị viên mới có quyền giải tán nhóm' });
+  }
+
+  // Kênh thông báo khoa & kênh lớp học phần chỉ ADMIN mới được xoá
+  if ((channel.type === 'ANNOUNCEMENT' || channel.type === 'CLASS') && req.user!.role !== 'ADMIN') {
+    return res.status(403).json({
+      error: `Kênh ${channel.type === 'ANNOUNCEMENT' ? 'thông báo khoa' : 'lớp học phần'} chỉ có quản trị viên hệ thống mới được phép giải tán`,
+    });
+  }
+
+  const messageCount = await prisma.message.count({ where: { channelId: channel.id } });
+  if (messageCount > 0) {
+    return res.status(409).json({ error: 'Kênh còn tin nhắn, hãy dùng lưu trữ (archive) thay vì xóa' });
+  }
+
+  // Xoá cấu hình cấm chat của kênh nếu có
+  channelChatLocked.delete(channel.id);
+  for (const k of Array.from(mutedMembers)) {
+    if (k.startsWith(`${channel.id}:`)) mutedMembers.delete(k);
+  }
+  saveModerationData();
+
+  await prisma.channel.delete({ where: { id: req.params.id } });
+  io.to(`channel:${req.params.id}`).emit('channel:removed', { channelId: req.params.id });
+  io.emit('channel:removed', { channelId: req.params.id });
+  res.json({ ok: true });
+});
+
+// Tra cứu người dùng cho việc gán quản lý / tạo kênh
+router.get('/api/admin/user-lookup', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const q = ((req.query.q as string) || '').trim();
+  const role = req.query.role as any;
+  let where: any = { locked: false };
+  if (role) where.role = role;
+  if (q) {
+    where.OR = [
+      { name: { contains: q, mode: 'insensitive' } },
+      { email: { contains: q, mode: 'insensitive' } },
+      { studentCode: { contains: q, mode: 'insensitive' } },
+    ];
+  }
+  const users = await prisma.user.findMany({
+    where,
+    select: { id: true, name: true, email: true, role: true, studentCode: true, avatar: true },
+    take: 30,
+    orderBy: { name: 'asc' },
+  });
+  res.json({ users });
+});
+
+// Quản lý thành viên kênh (Dùng cho cả Admin và Chủ/Quản lý kênh trong thanh bên)
+router.get('/api/admin/channels/:id/members', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const channel = await prisma.channel.findUnique({
+    where: { id: req.params.id },
+    include: {
+      members: {
+        include: { user: true },
+        orderBy: { user: { name: 'asc' } },
+      },
+    },
+  });
+  if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
+
+  const myMembership = channel.members.find((m) => m.userId === req.user!.id);
+  const canManage = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER' || myMembership?.role === 'MODERATOR' || req.user!.role === 'LECTURER';
+  if (!canManage) {
+    return res.status(403).json({ error: 'Bạn không có quyền xem hoặc quản lý thành viên kênh này' });
+  }
+
+  const members = channel.members.map((m) => ({
+    id: m.user.id,
+    name: m.user.name,
+    email: m.user.email,
+    role: m.user.role,
+    studentCode: m.user.studentCode,
+    avatar: m.user.avatar,
+    locked: m.user.locked,
+    memberRole: m.role,
+    isMuted: mutedMembers.has(`${channel.id}:${m.user.id}`),
+  }));
+
+  res.json({
+    channel: {
+      id: channel.id,
+      name: channel.name,
+      courseCode: channel.courseCode,
+      type: channel.type,
+      createdById: null,
+      isChannelLocked: channelChatLocked.has(channel.id),
+      canManage,
+    },
+    members,
+  });
+});
+
+router.post('/api/admin/channels/:id/members', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const channel = await prisma.channel.findUnique({
+    where: { id: req.params.id },
+    include: { members: true },
+  });
+  if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
+
+  const myMembership = channel.members.find((m) => m.userId === req.user!.id);
+  const canManage = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER' || myMembership?.role === 'MODERATOR' || req.user!.role === 'LECTURER';
+  if (!canManage) {
+    return res.status(403).json({ error: 'Bạn không có quyền thêm thành viên' });
+  }
+
+  const { userIds = [], identifiers = [] } = req.body;
+  let added = 0;
+  let alreadyMember = 0;
+  const notFound: string[] = [];
+
+  const currentMemberSet = new Set(channel.members.map((m) => m.userId));
+
+  if (Array.isArray(userIds)) {
+    for (const uid of userIds) {
+      if (currentMemberSet.has(uid)) {
+        alreadyMember++;
+        continue;
+      }
+      const u = await prisma.user.findUnique({ where: { id: uid } });
+      if (!u) {
+        notFound.push(uid);
+        continue;
+      }
+      await prisma.channelMember.create({
+        data: { channelId: channel.id, userId: uid, role: 'MEMBER' },
+      });
+      currentMemberSet.add(uid);
+      added++;
+      io.to(`user:${uid}`).emit('channel:changed', { channelId: channel.id });
+    }
+  }
+
+  if (Array.isArray(identifiers)) {
+    for (const ident of identifiers) {
+      const trimmed = String(ident).trim();
+      if (!trimmed) continue;
+      const u = await prisma.user.findFirst({
+        where: {
+          OR: [
+            { email: { equals: trimmed, mode: 'insensitive' } },
+            { studentCode: { equals: trimmed, mode: 'insensitive' } },
+          ],
+        },
+      });
+      if (!u) {
+        notFound.push(trimmed);
+        continue;
+      }
+      if (currentMemberSet.has(u.id)) {
+        alreadyMember++;
+        continue;
+      }
+      await prisma.channelMember.create({
+        data: { channelId: channel.id, userId: u.id, role: 'MEMBER' },
+      });
+      currentMemberSet.add(u.id);
+      added++;
+      io.to(`user:${u.id}`).emit('channel:changed', { channelId: channel.id });
+    }
+  }
+
+  io.to(`channel:${channel.id}`).emit('channel:changed', { channelId: channel.id });
+
+  res.json({ added, alreadyMember, notFound });
+});
+
+router.patch('/api/admin/channels/:id/members/:userId', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const channel = await prisma.channel.findUnique({
+    where: { id: req.params.id },
+    include: { members: true },
+  });
+  if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
+
+  const myMembership = channel.members.find((m) => m.userId === req.user!.id);
+  const canManage = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER';
+  if (!canManage) {
+    return res.status(403).json({ error: 'Bạn không có quyền đổi vai trò thành viên' });
+  }
+
+  const { role } = req.body;
+  if (!role || !['OWNER', 'MODERATOR', 'MEMBER'].includes(role)) {
+    return res.status(400).json({ error: 'Vai trò không hợp lệ' });
+  }
+
+  await prisma.channelMember.update({
+    where: {
+      channelId_userId: {
+        channelId: req.params.id,
+        userId: req.params.userId,
+      },
+    },
+    data: { role },
+  });
+
+  io.to(`channel:${req.params.id}`).emit('channel:changed', { channelId: req.params.id });
+  io.to(`user:${req.params.userId}`).emit('channel:changed', { channelId: req.params.id });
+  res.json({ ok: true });
+});
+
+router.delete('/api/admin/channels/:id/members/:userId', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const channel = await prisma.channel.findUnique({
+    where: { id: req.params.id },
+    include: { members: true },
+  });
+  if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
+
+  const myMembership = channel.members.find((m) => m.userId === req.user!.id);
+  const canManage = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER' || myMembership?.role === 'MODERATOR';
+  if (!canManage) {
+    return res.status(403).json({ error: 'Bạn không có quyền xoá thành viên khỏi kênh này' });
+  }
+
+  await prisma.channelMember.deleteMany({
+    where: {
+      channelId: req.params.id,
+      userId: req.params.userId,
+    },
+  });
+
+  io.to(`channel:${req.params.id}`).emit('channel:changed', { channelId: req.params.id });
+  io.to(`user:${req.params.userId}`).emit('channel:removed', { channelId: req.params.id });
+  res.json({ ok: true });
+});
+
+export default router;

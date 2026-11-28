@@ -133,9 +133,9 @@ npm run test:security     # kiểm thử bảo mật / phân quyền (chạy tro
 npm run test:seq          # seq theo kênh, gửi đồng thời, sync theo con trỏ, @all, chống trùng DM (trong server/)
 ```
 
-- `scripts/test-realtime.ts`: từ chối token sai, gửi/nhận realtime, chống trùng `clientId` (socket & REST), đang soạn tin,
+- `scripts/tests/realtime.test.ts`: từ chối token sai, gửi/nhận realtime, chống trùng `clientId` (socket & REST), đang soạn tin,
   đồng bộ đã đọc giữa 2 tab, không lùi trạng thái đọc, phân quyền kênh thông báo, tải bù sau khi mất kết nối, phân trang, presence.
-- `scripts/test-features.ts`: tải tệp (giới hạn 20MB → 413, loại cấm → 415, giả mạo đuôi ảnh, tên tiếng Việt), **quyền xem tệp**
+- `scripts/tests/features.test.ts`: tải tệp (giới hạn 20MB → 413, loại cấm → 415, giả mạo đuôi ảnh, tên tiếng Việt), **quyền xem tệp**
   (người ngoài kênh 403, cookie, tệp của tin đã xoá), @nhắc tên (lọc người ngoài kênh, `@all` chỉ GV, đếm huy hiệu), ghim / bỏ ghim
   theo quyền + realtime, trả lời / sửa / xoá, tìm kiếm không dấu + bộ lọc + phạm vi kênh, tìm tệp, nhảy tới tin (`around`),
   mức thông báo, **Web Push** (server push giả lập chạy cục bộ, giải mã payload), xác nhận đã đọc, trang quản trị
@@ -187,38 +187,60 @@ và tin nhắn riêng giữa `sv01` ↔ `sv02`. Dữ liệu mẫu có sẵn ản
 
 ```
 NienLuanChat-clone/
-├── docker-compose.yml          # PostgreSQL 16
-├── package.json                # npm workspaces + lệnh chung (dev, db:migrate, db:seed...)
+├── docker-compose.yml            # PostgreSQL 16
+├── package.json                  # npm workspaces + lệnh chung (dev, db:migrate, db:seed, test...)
+├── tsconfig.json
+├── docs/
+│   ├── reports/                  # báo cáo Mốc 1 (HTML nguồn + PDF)
+│   └── screenshots/              # ảnh chụp giao diện
 ├── scripts/
-│   ├── run-tests.ts            # chạy lần lượt các bộ test
-│   ├── test-realtime.ts        # kiểm thử realtime bằng socket.io-client (M1)
-│   ├── test-features.ts        # kiểm thử file, mention, ghim, tìm kiếm, push, quản trị (M2)
-│   ├── test-security.ts        # kiểm thử bảo mật / phân quyền
-│   └── generate_doc_pdf.py     # sinh PDF báo cáo từ HTML
-├── docs/                       # báo cáo Mốc 1 (HTML + PDF) và screenshots/
+│   ├── tests/                    # bộ kiểm thử tích hợp (chạy khi server đang chạy)
+│   │   ├── run-tests.ts          #   chạy lần lượt các bộ test
+│   │   ├── realtime.test.ts      #   realtime, chống trùng, đã đọc, mất mạng (M1)
+│   │   ├── features.test.ts      #   file, mention, ghim, tìm kiếm, push, quản trị (M2)
+│   │   ├── security.test.ts      #   bảo mật / phân quyền
+│   │   └── seq.test.ts           #   seq theo kênh, sync, @all, chống trùng DM, xoá đoạn chat
+│   ├── bench/latency.ts          # đo độ trễ tìm kiếm / gửi tin
+│   └── docs/export_pdf.py        # xuất báo cáo HTML sang PDF
 ├── server/
 │   ├── .env.example, .env.test.example
-│   ├── uploads/                # tệp đính kèm (không public, không đưa lên git)
+│   ├── uploads/                  # tệp đính kèm (không public, không đưa lên git)
 │   ├── prisma/
-│   │   ├── schema.prisma       # 7 models: User, Channel, ChannelMember, Message, Attachment, Mention, PushSubscription
-│   │   └── migrations/         # add_attachment_client_id
+│   │   ├── schema.prisma         # 7 models: User, Channel, ChannelMember, Message, Attachment, Mention, PushSubscription
+│   │   └── migrations/           # SQL chuyển đổi dữ liệu (seq theo kênh, clearedSeq...)
 │   └── src/
-│       ├── index.ts            # Express app, REST API, Socket.IO, presence, Web Push (toàn bộ server)
-│       ├── auth.ts             # JWT (Bearer + cookie httpOnly cho GET), requireAuth / requireRole
-│       ├── prisma.ts           # Prisma client
-│       └── seed.ts             # dữ liệu mẫu
+│       ├── index.ts              # điểm vào: gắn router, mở cổng
+│       ├── config.ts             # cổng, thư mục uploads
+│       ├── core/context.ts       # Express app, HTTP server, Socket.IO dùng chung
+│       ├── db/                   # prisma.ts (client + cấp seq theo kênh), seed.ts (dữ liệu mẫu)
+│       ├── middleware/auth.ts    # JWT (Bearer + cookie httpOnly cho GET), requireAuth
+│       ├── routes/               # REST API, mỗi file một nhóm
+│       │   ├── auth.ts, channels.ts, messages.ts, files.ts, channelAvatars.ts
+│       │   ├── contacts.ts, sync.ts, search.ts, push.ts
+│       │   └── admin.ts, moderation.ts, invites.ts, uploads.ts
+│       ├── services/             # nghiệp vụ dùng chung: channels.ts (định dạng + quyền), direct.ts (kênh 1-1)
+│       ├── realtime/socket.ts    # Socket.IO: handshake, phòng, tin nhắn, đang soạn, presence
+│       ├── state/                # trạng thái trong bộ nhớ / file: moderation, delivered, invites, presence
+│       └── lib/                  # uploads.ts (multer, magic bytes), rateLimit.ts
 └── client/
-    ├── vite.config.ts          # proxy /api, /socket.io -> server
-    ├── public/                 # sw.js (nhận Web Push), logo.svg
+    ├── index.html, vite.config.ts, tailwind.config.js
+    ├── public/                   # sw.js (nhận Web Push), logo.svg
     └── src/
-        ├── App.tsx, main.tsx, types.ts
-        ├── lib/                # api.ts (+ upload có tiến trình), outbox.ts (IndexedDB), files.ts, text.ts, notify.ts, format.ts, theme.ts, uuid.ts
-        ├── state/
-        │   ├── reducer.ts      # kênh, tin, ghim, online, typing, kết nối, nhảy tới tin
-        │   ├── ChatContext.tsx # socket, outbox (kèm tệp), tải bù, đã đọc, thông báo
-        │   └── toast.tsx
-        └── components/         # ThanhBen, BoCucChat, XemDanhBa, KhungSoanTin, TinNhanItem, CotPhai,
-                                # ModalTimKiem, ModalTheDanhBa, admin/ (BangDieuKhien, QuanTriNguoiDung, QuanTriKenh, ModalThanhVien), ui/
+        ├── app/                  # main.tsx, App.tsx (đăng nhập / vào ứng dụng, service worker)
+        ├── components/
+        │   ├── auth/             # LoginPage
+        │   ├── layout/           # AppLayout, NavRail, Sidebar, RightPanel, ToastContainer
+        │   ├── chat/             # ChannelView, MessageList, MessageItem, MessageComposer, AttachmentView, FormattedText, ReadReceiptsModal
+        │   ├── contacts/         # ContactsView, ContactCardModal, NewDirectMessageModal
+        │   ├── channels/         # CreateCommunityModal, EditChannelModal, EditChannelAvatarModal, MembersModal
+        │   ├── search/           # SearchModal
+        │   ├── settings/         # NotificationSettings
+        │   ├── profile/          # Avatar, EditAvatarModal
+        │   ├── admin/            # AdminPage, AdminDashboard, UserAdmin, ChannelAdmin
+        │   └── common/           # Icons, Modal, UserPicker
+        ├── state/                # reducer.ts, ChatContext.tsx (socket, outbox, tải bù, đã đọc), toast.tsx
+        ├── lib/                  # api.ts, outbox.ts (IndexedDB), files.ts, text.ts, notify.ts, format.ts, theme.ts, uuid.ts
+        └── types.ts
 ```
 
 ## Thiết kế chính

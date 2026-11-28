@@ -10,13 +10,14 @@
     "db:migrate": "npx prisma db push",
     "db:push": "npx prisma db push",
     "db:generate": "npx prisma generate",
-    "db:seed": "npx tsx src/seed.ts",
-    "db:reset": "npx prisma db push --force-reset && npx tsx src/seed.ts",
-    "test:realtime": "npx tsx ../scripts/test-realtime.ts",
-    "test:features": "npx tsx ../scripts/test-features.ts",
-    "test:security": "npx tsx ../scripts/test-security.ts",
-    "test:seq": "npx tsx ../scripts/test-seq.ts",
-    "test": "npx tsx ../scripts/run-tests.ts"
+    "db:seed": "npx tsx src/db/seed.ts",
+    "db:reset": "npx prisma db push --force-reset && npx tsx src/db/seed.ts",
+    "test:realtime": "npx tsx ../scripts/tests/realtime.test.ts",
+    "test:features": "npx tsx ../scripts/tests/features.test.ts",
+    "test:security": "npx tsx ../scripts/tests/security.test.ts",
+    "test:seq": "npx tsx ../scripts/tests/seq.test.ts",
+    "test": "npx tsx ../scripts/tests/run-tests.ts",
+    "bench": "npx tsx ../scripts/bench/latency.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
