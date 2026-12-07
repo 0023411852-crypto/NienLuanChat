@@ -1,12 +1,12 @@
 /** Socket.IO: xác thực handshake, phòng, tin nhắn realtime, đang soạn, presence */
 import { Socket } from 'socket.io';
 import { io } from '../core/context';
-import { prisma } from '../db/prisma';
+import { nextSeq, prisma } from '../db/prisma';
 import { consumeMessageRateLimit } from '../lib/rateLimit';
 import { AuthUser, verifyToken } from '../middleware/auth';
 import { checkChannelAccess, formatMessage } from '../services/channels';
-import { getDeliveredSeq, setDeliveredSeq } from '../state/delivered';
-import { channelChatLocked, mutedMembers } from '../state/moderation';
+import { setDeliveredSeq } from '../state/delivered';
+import { isBanned } from '../state/moderation';
 import { onlineUsers } from '../state/presence';
 import { pushNewMessage } from '../services/push';
 
@@ -38,25 +38,7 @@ io.on('connection', (socket: Socket) => {
       });
       memberships.forEach((m) => socket.join(`channel:${m.channelId}`));
 
-      for (const m of memberships) {
-        try {
-          const latestMsg = await prisma.message.findFirst({
-            where: { channelId: m.channelId },
-            orderBy: { seq: 'desc' },
-            select: { seq: true },
-          });
-          if (latestMsg && latestMsg.seq > getDeliveredSeq(m.channelId, user.id)) {
-            setDeliveredSeq(m.channelId, user.id, latestMsg.seq);
-            io.to(`channel:${m.channelId}`).emit('message:received', {
-              channelId: m.channelId,
-              userId: user.id,
-              maxSeq: latestMsg.seq,
-            });
-          }
-        } catch {
-          // Bỏ qua lỗi truy vấn phụ
-        }
-      }
+      // KHÔNG tự đánh dấu "đã nhận" khi vừa kết nối: client tải bù tin rồi mới báo message:received { channelId, maxSeq }
 
       io.emit('presence', { userId: user.id, online: true });
     } catch {
@@ -68,7 +50,7 @@ io.on('connection', (socket: Socket) => {
   socket.on('message:send', async (data, ack) => {
     try {
       const { channelId, clientId, content, replyToId, attachmentIds, mentionIds } = data;
-      if (!channelId) return ack?.({ ok: false, error: 'Thiếu channelId' });
+      if (!channelId || !clientId) return ack?.({ ok: false, error: 'Thiếu channelId hoặc clientId', code: 'BAD_REQUEST' });
 
       // Chống gửi trùng lặp theo clientId (Idempotency)
       if (clientId) {
@@ -88,7 +70,7 @@ io.on('connection', (socket: Socket) => {
 
       // Kiểm tra quyền thành viên và vai trò trong kênh tập trung (RBAC)
       const access = await checkChannelAccess(channelId, user.id, user.role);
-      if (!access.channel) return ack?.({ ok: false, error: 'Kênh không tồn tại' });
+      if (!access.channel) return ack?.({ ok: false, error: 'Kênh không tồn tại', code: 'NOT_FOUND' });
 
       if (!access.canPost) {
         let errMsg = 'Bạn không có quyền gửi tin trong kênh này';
@@ -96,9 +78,10 @@ io.on('connection', (socket: Socket) => {
           errMsg = 'Kênh đã được lưu trữ, chỉ có thể đọc';
         } else if (access.channel.type === 'ANNOUNCEMENT' && user.role === 'STUDENT') {
           errMsg = 'Chỉ giảng viên/quản trị viên mới được đăng thông báo';
-        } else if (mutedMembers.has(`${channelId}:${user.id}`)) {
+        } else if (await isBanned(channelId, user.id)) {
+          // Kiểm tra cấm chat bằng CSDL (bảng channel_bans): đang bị cấm thì trả lỗi, KHÔNG lưu tin
           errMsg = 'Bạn đã bị cấm chat trong nhóm này';
-        } else if (channelChatLocked.has(channelId)) {
+        } else if (access.channel.chatLocked) {
           errMsg = 'Nhóm đang bật chế độ cấm chat, chỉ quản lý mới được gửi tin';
         }
         return ack?.({ ok: false, error: errMsg, code: 'FORBIDDEN' });
@@ -122,8 +105,11 @@ io.on('connection', (socket: Socket) => {
 
       // Tạo tin nhắn + liên kết file + @mention trong một transaction để đảm bảo toàn vẹn dữ liệu
       const msg = await prisma.$transaction(async (tx) => {
+        // Cấp seq trong CÙNG transaction: dòng kênh bị khoá đến hết transaction -> không trùng, không nhảy cóc
+        const seq = await nextSeq(tx, channelId);
         const created = await tx.message.create({
           data: {
+            seq,
             clientId,
             channelId,
             senderId: user.id,
@@ -180,19 +166,8 @@ io.on('connection', (socket: Socket) => {
         },
       });
 
-      // Kiểm tra xem trong kênh có thành viên nào đang online (có kết nối internet & socket) không
-      const chMembers = await prisma.channelMember.findMany({
-        where: { channelId },
-        select: { userId: true },
-      });
-      const onlineRecipients = chMembers
-        .map((mb) => mb.userId)
-        .filter((uid) => uid !== user.id && onlineUsers.has(uid));
-
-      // Những người đang online nhận được tin nhắn ngay lập tức qua socket -> đánh dấu 2 dấu tích
-      onlineRecipients.forEach((uid) => setDeliveredSeq(channelId, uid, msg.seq));
-
-      const ackUserIds = [user.id, ...onlineRecipients];
+      // "Đã nhận" (2 dấu tích) chỉ được ghi khi client người nhận báo message:received, không đoán theo online
+      const ackUserIds = [user.id];
 
       const formatted = {
         ...formatMessage(fullMsg || msg),
@@ -202,7 +177,9 @@ io.on('connection', (socket: Socket) => {
       void pushNewMessage(formatted, access.channel); // Web Push cho người đang offline
       ack?.({ ok: true, message: formatted });
     } catch (err: any) {
-      ack?.({ ok: false, error: err.message || 'Lỗi gửi tin' });
+      // Lỗi phía server (tương đương 5xx): client giữ tin trong hàng đợi và tự gửi lại
+      console.error('message:send lỗi', err);
+      ack?.({ ok: false, error: 'Máy chủ gặp lỗi khi lưu tin', code: 'INTERNAL' });
     }
   });
 
@@ -342,15 +319,17 @@ io.on('connection', (socket: Socket) => {
   });
 
   // 5b. Xác nhận đã nhận tin nhắn qua socket (cập nhật 2 dấu tích realtime)
-  socket.on('message:received', ({ channelId, maxSeq }: { channelId: string; maxSeq: number }) => {
-    if (!channelId || !maxSeq) return;
-    setDeliveredSeq(channelId, user.id, maxSeq);
-
-    io.to(`channel:${channelId}`).emit('message:received', {
-      channelId,
-      userId: user.id,
-      maxSeq,
-    });
+  // Client gửi { channelId, maxSeq } sau khi nhận được tin; lưu vào ChannelMember.lastDeliveredSeq (chỉ tăng)
+  socket.on('message:received', async (data: { channelId: string; maxSeq: number }) => {
+    try {
+      const channelId = data?.channelId;
+      const maxSeq = Number(data?.maxSeq);
+      if (!channelId || !maxSeq) return;
+      const seq = await setDeliveredSeq(channelId, user.id, maxSeq);
+      if (seq) io.to(`channel:${channelId}`).emit('message:received', { channelId, userId: user.id, maxSeq: seq });
+    } catch {
+      /* bỏ qua */
+    }
   });
 
   // 6. Đánh dấu đã đọc kênh (kiểm tra quyền thành viên)
@@ -391,7 +370,7 @@ io.on('connection', (socket: Socket) => {
       const effectiveMessageId = currentMember?.lastReadSeq === lastSeq
         ? currentMember.lastReadMessageId
         : null;
-      setDeliveredSeq(channelId, user.id, lastSeq);
+      await setDeliveredSeq(channelId, user.id, lastSeq); // đã đọc thì chắc chắn đã nhận
 
       const st = { channelId, messageId: effectiveMessageId || null, seq: lastSeq, userId: user.id, at: new Date().toISOString() };
       io.to(`channel:${channelId}`).emit('channel:read', st);

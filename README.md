@@ -47,7 +47,7 @@ Nhắn tin **thời gian thực**, **đồng bộ trạng thái đã đọc** tr
 | Mức thông báo từng kênh | Biểu tượng 🔔 trên đầu kênh: *Mặc định* (tin riêng & thông báo: mọi tin; lớp học phần: khi bị nhắc tên), *Tất cả tin nhắn*, *Chỉ khi được nhắc tên*, *Tắt*. Bật/tắt Web Push và âm thanh ở nút chuông cạnh tên mình (góc dưới sidebar). |
 | **Trang quản trị** (ADMIN) | Sidebar → *Trang quản trị*. **Tổng quan**: số người dùng, đang online, tin nhắn, tệp, biểu đồ tin nhắn 7 ngày, kênh sôi nổi nhất. **Người dùng**: tìm / lọc vai trò / trạng thái, phân trang, tạo mới (mật khẩu tự sinh hiển thị 1 lần), sửa, đổi vai trò, **khoá / mở khoá** (bị khoá → đăng xuất ngay trên mọi thiết bị), đặt lại mật khẩu, **nhập CSV** (`email,họ tên,MSSV`, có thể thêm luôn vào một lớp). **Kênh**: tạo lớp học phần (bắt buộc mã HP) / kênh thông báo, chọn GV phụ trách, sửa, **lưu trữ / khôi phục**, xoá; quản lý thành viên (thêm từng người, **thêm hàng loạt bằng email/MSSV**, đổi vai trò trong kênh, xoá). |
 | Giảng viên | Sidebar → *Quản lý lớp học phần*: chỉ thấy và quản lý thành viên các lớp mình phụ trách (cũng mở được từ tab *Thành viên* của kênh). |
-| **Tìm kiếm không dấu** | Gõ `de cuong` vẫn ra `Đề cương` (extension `unaccent` của PostgreSQL, server tự bật khi khởi động); áp dụng cho tin nhắn, tệp, danh bạ. |
+| **Tìm kiếm không dấu** | Gõ `de cuong` vẫn ra `Đề cương`: mỗi tin lưu thêm cột `contentSearch` (nội dung đã bỏ dấu, chữ thường), khi tìm thì bỏ dấu từ khoá rồi so `LIKE` — không cần extension `unaccent`. Áp dụng cho tin nhắn, tệp, danh bạ. |
 | **Web Push thật** | Chuẩn VAPID (thư viện `web-push`): người đang offline / đã đóng trình duyệt vẫn nhận thông báo theo mức thông báo từng kênh. Đăng ký ở chuông cạnh tên mình. |
 | **Xoá đoạn chat** | Menu `…` của đoạn chat → *Xoá đoạn chat*: chỉ ẩn lịch sử phía mình, người khác vẫn giữ nguyên; có tin mới thì tự hiện lại. |
 | **Kênh lưu trữ chỉ đọc** | Admin lưu trữ lớp khi hết học kỳ: vẫn xem lại được, không gửi / sửa / ghim được; *Khôi phục* để dùng lại. |
@@ -333,21 +333,23 @@ Socket `message:send` giới hạn 30 tin / phút / người dùng; khi vượt 
 - **Không bật được thông báo đẩy** → trình duyệt đã chặn quyền thông báo cho trang (bấm biểu tượng ổ khoá trên thanh địa chỉ để cho phép), hoặc đang mở bằng IP LAN qua HTTP (Web Push cần `localhost` hoặc HTTPS).
 - **Tải tệp báo "Loại tệp không được hỗ trợ"** → chỉ các đuôi trong danh sách cho phép; ảnh/PDF còn bị kiểm tra nội dung thật (đổi đuôi `.exe` thành `.png` sẽ bị chặn).
 
-## Hướng phát triển thêm
+## Trạng thái gửi tin & lưu trạng thái (theo góp ý của thầy)
 
-- Bình chọn nhanh trong lớp, "giờ yên tĩnh" cho thông báo, giao diện mobile / PWA cài đặt được.
-- Lưu tệp lên dịch vụ lưu trữ đối tượng (S3/MinIO) thay cho thư mục `uploads/` khi triển khai nhiều máy chủ; Socket.IO Redis adapter.
-- Quét virus tệp tải lên (ClamAV), xem trước PDF ngay trong ứng dụng.
-- Tách PostgreSQL test qua `DATABASE_URL_TEST` để bộ test tích hợp không ghi vào DB phát triển.
+- **3 trạng thái tin:** *Đang gửi* (đồng hồ) → *Đã gửi* chỉ khi server trả về `seq` → hoặc *Lỗi* (chữ đỏ, nút **Gửi lại**).
+  Tin chỉ bị xoá khỏi hàng đợi (IndexedDB) khi đã nhận `seq`. Mất mạng / hết thời gian chờ / lỗi máy chủ (5xx, mã `INTERNAL`) → giữ trong hàng đợi và tự gửi lại;
+  lỗi 4xx (`NOT_FOUND`, `FORBIDDEN`, `RATE_LIMITED`…) → trạng thái Lỗi, không im lặng bỏ qua.
+- **seq theo kênh** được cấp bằng `UPDATE "Channel" SET "lastSeq" = "lastSeq" + 1 … RETURNING` **trong cùng transaction** với lệnh tạo tin (`nextSeq` trong `server/src/db/prisma.ts`) → không trùng, không nhảy cóc.
+- **Lưu trong PostgreSQL** (không còn bộ nhớ / file JSON): `ChannelMember.lastDeliveredSeq` (đã nhận, chỉ tăng bằng `GREATEST`), bảng `channel_bans` (cấm chat, có thời hạn), `Channel.chatLocked` (khoá chat nhóm), bảng `invite_links` (liên kết mời có hạn dùng / số lượt / thu hồi).
+  Kiểm tra: cấm 1 sinh viên, tạo 1 link mời, tắt server rồi bật lại → cả hai vẫn còn hiệu lực.
 
-### Hạn chế & Hướng phát triển
+## Hướng phát triển khi có thể
 
-| Hạn chế | Hướng khắc phục | Ưu tiên |
-|---|---|---|
-| Upload local, chưa scale ngang | S3/MinIO + Redis adapter cho Socket.IO | Cao |
-| Chưa có read-receipt từng tin độc lập | Thêm bảng `MessageRead` nếu nghiệp vụ cần | Thấp |
-| Chưa quét virus | Tích hợp ClamAV trước khi lưu tệp | Trung bình |
-| Bộ test tích hợp cần PostgreSQL riêng | Dùng `DATABASE_URL_TEST` và chạy test DB biệt lập | Cao |
+- **Web Push thật** (không bắt buộc): `localhost` được trình duyệt coi như HTTPS nên thử được trên Chrome/Edge cùng máy bằng VAPID key thật; thử trên điện thoại qua Cloudflare Tunnel.
+- **Triển khai lên server thật:** đề không yêu cầu, demo chạy local bằng Docker.
+- **Mở rộng ngang** (Redis adapter, lưu tệp lên cloud): vượt phạm vi niên luận.
+- **Quét virus:** không làm; thay vào đó kiểm tra loại tệp theo nội dung thật (magic bytes), giới hạn dung lượng, đổi tên tệp ngẫu nhiên khi lưu.
+- **Xem trước PDF:** trình duyệt tự mở khi server trả `Content-Type: application/pdf`.
+- **Kiểm thử giao diện tự động:** không bắt buộc; dùng bảng 15 dòng kiểm thử thủ công của mốc 3.
 
 ### Sơ đồ luồng chính
 

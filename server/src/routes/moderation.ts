@@ -5,7 +5,7 @@ import { io } from '../core/context';
 import { prisma } from '../db/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { formatMessage } from '../services/channels';
-import { channelChatLocked, mutedMembers, saveModerationData } from '../state/moderation';
+import { banUser, isBanned, unbanUser } from '../state/moderation';
 
 const router = Router();
 
@@ -30,14 +30,15 @@ router.post('/api/channels/:id/mute/:userId', requireAuth, async (req: Authentic
     return res.status(400).json({ error: 'Không thể cấm chat chủ kênh hoặc quản trị viên' });
   }
 
-  const key = `${channel.id}:${req.params.userId}`;
-  const currentlyMuted = mutedMembers.has(key);
+  // Lưu lệnh cấm vào bảng channel_bans (tuỳ chọn: minutes = thời hạn cấm, reason = lý do)
+  const currentlyMuted = await isBanned(channel.id, req.params.userId);
   if (currentlyMuted) {
-    mutedMembers.delete(key);
+    await unbanUser(channel.id, req.params.userId);
   } else {
-    mutedMembers.add(key);
+    const minutes = Number(req.body?.minutes);
+    const until = Number.isFinite(minutes) && minutes > 0 ? new Date(Date.now() + minutes * 60_000) : null;
+    await banUser(channel.id, req.params.userId, until, typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 500) : null);
   }
-  saveModerationData();
 
   const sysContent = currentlyMuted
     ? `${req.user!.name} đã mở cấm chat cho ${targetMember.user.name}`
@@ -75,13 +76,8 @@ router.post('/api/channels/:id/lock-chat', requireAuth, async (req: Authenticate
     return res.status(403).json({ error: 'Bạn không có quyền khoá/mở chat kênh này' });
   }
 
-  const currentlyLocked = channelChatLocked.has(channel.id);
-  if (currentlyLocked) {
-    channelChatLocked.delete(channel.id);
-  } else {
-    channelChatLocked.add(channel.id);
-  }
-  saveModerationData();
+  const currentlyLocked = channel.chatLocked;
+  await prisma.channel.update({ where: { id: channel.id }, data: { chatLocked: !currentlyLocked } });
 
   const sysContent = currentlyLocked
     ? `${req.user!.name} đã mở lại chat nhóm cho tất cả thành viên`

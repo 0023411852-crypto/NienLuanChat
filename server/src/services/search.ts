@@ -1,37 +1,39 @@
 /**
- * Tìm kiếm không phân biệt hoa thường VÀ không phân biệt dấu tiếng Việt
- * ("de cuong" khớp "Đề cương") bằng extension `unaccent` của PostgreSQL.
- * Nếu DB không bật được unaccent thì tự lùi về tìm không phân biệt hoa thường.
+ * Tìm kiếm không phân biệt hoa thường VÀ không phân biệt dấu tiếng Việt ("de cuong" khớp "Đề cương").
+ * Không dùng extension unaccent: tin nhắn lưu thêm cột contentSearch = removeAccents(content)
+ * (ghi tự động trong db/prisma.ts), khi tìm thì bỏ dấu từ khoá rồi so LIKE trên cột này.
  */
-import { prisma } from '../db/prisma';
+import { prisma, removeAccents } from '../db/prisma';
 
 type SearchTable = 'Message' | 'Attachment' | 'User' | 'Channel';
 
-let unaccentReady = false;
 
-/** Gọi một lần khi khởi động server. */
-export async function ensureUnaccent(): Promise<boolean> {
+/** Gọi một lần khi khởi động: điền contentSearch cho tin cũ chưa có (dữ liệu tạo trước khi thêm cột). */
+export async function prepareSearch(): Promise<void> {
   try {
-    await prisma.$executeRawUnsafe('CREATE EXTENSION IF NOT EXISTS unaccent');
-    await prisma.$queryRawUnsafe(`SELECT unaccent('Đề')`);
-    unaccentReady = true;
+    for (;;) {
+      const rows = await prisma.message.findMany({ where: { contentSearch: null }, select: { id: true, content: true }, take: 500 });
+      if (!rows.length) break;
+      await prisma.$transaction(rows.map((r) => prisma.message.update({ where: { id: r.id }, data: { content: r.content } })));
+    }
   } catch (e) {
-    unaccentReady = false;
-    console.warn('⚠️  Không bật được extension unaccent, tìm kiếm sẽ phân biệt dấu:', (e as Error).message);
+    console.warn('⚠️  Không điền được contentSearch:', (e as Error).message);
   }
-  return unaccentReady;
 }
 
 /**
- * Điều kiện Prisma "cột chứa q": không dấu + không phân biệt hoa thường.
- * `table`/`column` là hằng do code truyền vào (không bao giờ lấy từ người dùng).
+ * Điều kiện Prisma "cột chứa q" (không dấu, không phân biệt hoa thường).
+ * - Message.content: so LIKE trên cột contentSearch trong CSDL.
+ * - Tên người dùng / kênh / tệp (bảng nhỏ): bỏ dấu và so khớp ngay trong Node.
  */
 export async function containsFilter(table: SearchTable, column: string, q: string): Promise<any> {
-  if (!unaccentReady) return { [column]: { contains: q, mode: 'insensitive' } };
-  const pattern = '%' + q.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
-  const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
-    `SELECT id FROM "${table}" WHERE unaccent(lower("${column}")) LIKE unaccent(lower($1)) LIMIT 5000`,
-    pattern,
-  );
-  return { id: { in: rows.map((r) => r.id) } };
+  const keyword = removeAccents(q.trim());
+  if (!keyword) return {};
+  if (table === 'Message' && column === 'content') {
+    return { contentSearch: { contains: keyword } }; // Prisma tự thoát % _ và sinh LIKE '%...%'
+  }
+  const delegate = (prisma as any)[table.charAt(0).toLowerCase() + table.slice(1)];
+  const rows: Record<string, string>[] = await delegate.findMany({ select: { id: true, [column]: true } });
+  const ids = rows.filter((r) => removeAccents(String(r[column] ?? '')).includes(keyword)).map((r) => r.id);
+  return { id: { in: ids } };
 }

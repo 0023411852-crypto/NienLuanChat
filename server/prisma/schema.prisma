@@ -60,6 +60,8 @@ model User {
   attachments       Attachment[]
   mentions          Mention[]
   pushSubscriptions PushSubscription[]
+  bans              ChannelBan[]        @relation("BannedUser")
+  invitesCreated    InviteLink[]
 }
 
 model Channel {
@@ -72,6 +74,8 @@ model Channel {
   archived    Boolean     @default(false)
   // Bộ đếm seq của kênh: mỗi tin mới tăng 1 (cấp trong transaction) -> seq đánh số riêng từng kênh
   lastSeq     Int         @default(0)
+  // Chế độ cấm chat toàn nhóm (chỉ quản lý được gửi) - lưu trong CSDL để không mất khi server khởi động lại
+  chatLocked  Boolean     @default(false)
   // Khoá cặp người dùng của kênh DIRECT: "<idNhỏ>:<idLớn>" -> chống tạo trùng kênh 1-1
   dmKey       String?     @unique
   createdAt   DateTime    @default(now())
@@ -80,6 +84,8 @@ model Channel {
   members     ChannelMember[]
   messages    Message[]
   attachments Attachment[]
+  bans        ChannelBan[]
+  inviteLinks InviteLink[]
 }
 
 model ChannelMember {
@@ -89,6 +95,8 @@ model ChannelMember {
   role              MemberRole  @default(MEMBER)
   notifyLevel       NotifyLevel @default(DEFAULT)
   lastReadSeq       Int         @default(0)
+  // Tin cuối cùng thành viên đã NHẬN được (client báo { channelId, seq }); chỉ tăng, không giảm
+  lastDeliveredSeq  Int         @default(0)
   clearedSeq        Int         @default(0) // 'Xoá đoạn chat' phía mình: ẩn mọi tin có seq <= clearedSeq (người khác vẫn thấy)
   lastReadMessageId String?
   lastReadAt        DateTime?
@@ -108,6 +116,8 @@ model Message {
   senderId    String
   type        MessageType @default(TEXT)
   content     String      @default("")
+  // Bản nội dung đã bỏ dấu + chữ thường, dùng cho tìm kiếm không dấu (không cần extension unaccent)
+  contentSearch String?
   mentionAll  Boolean     @default(false) // tin có @all
   replyToId   String?
   pinned      Boolean     @default(false)
@@ -169,4 +179,37 @@ model PushSubscription {
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Cấm chat thành viên trong kênh. until = NULL: cấm vô thời hạn
+model ChannelBan {
+  channelId String
+  userId    String
+  until     DateTime?
+  reason    String?
+  createdAt DateTime  @default(now())
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User    @relation("BannedUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, userId])
+  @@map("channel_bans")
+}
+
+/// Liên kết mời vào kênh
+model InviteLink {
+  code      String    @id
+  channelId String
+  createdBy String
+  expiresAt DateTime?
+  maxUses   Int?
+  usedCount Int       @default(0)
+  revoked   Boolean   @default(false)
+  createdAt DateTime  @default(now())
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  creator User    @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+
+  @@index([channelId])
+  @@map("invite_links")
 }

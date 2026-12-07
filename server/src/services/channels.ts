@@ -1,6 +1,6 @@
 /** Định dạng tin nhắn / kênh trả về client và kiểm tra quyền truy cập kênh */
 import { prisma } from '../db/prisma';
-import { channelChatLocked, mutedMembers } from '../state/moderation';
+import { isBanned } from '../state/moderation';
 
 // ==========================================
 // FORMATTERS
@@ -84,8 +84,8 @@ export async function getFormattedChannel(channelId: string, userId: string, rol
 
   const isOwner = m?.role === 'OWNER';
   const isMod = m?.role === 'MODERATOR' || isOwner || role === 'ADMIN';
-  const isMuted = mutedMembers.has(`${channel.id}:${userId}`);
-  const isChannelLocked = channelChatLocked.has(channel.id);
+  const isMuted = await isBanned(channel.id, userId);
+  const isChannelLocked = channel.chatLocked;
 
   let canPost = channel.type !== 'ANNOUNCEMENT' || role !== 'STUDENT';
   if (channel.archived) {
@@ -197,8 +197,8 @@ export async function checkChannelAccess(channelId: string, userId: string, user
   const canView = isAdmin || isAnnouncement || !!membership;
   let canPost = canView && (isAnnouncement ? userRole !== 'STUDENT' : (isAdmin || !!membership));
   if (channel.archived) canPost = false; // kênh đã lưu trữ: chỉ đọc
-  if (mutedMembers.has(`${channelId}:${userId}`)) canPost = false;
-  if (channelChatLocked.has(channelId) && !isMod) canPost = false;
+  if (canPost && (await isBanned(channelId, userId))) canPost = false;
+  if (channel.chatLocked && !isMod) canPost = false;
 
   const canPin =
     canView &&

@@ -4,7 +4,7 @@ import { io } from '../core/context';
 import { prisma } from '../db/prisma';
 import { AuthenticatedRequest, hashPassword, requireAuth } from '../middleware/auth';
 import { getFormattedChannel } from '../services/channels';
-import { channelChatLocked, mutedMembers, saveModerationData } from '../state/moderation';
+import { bannedUserIds } from '../state/moderation';
 import { onlineUsers } from '../state/presence';
 import { containsFilter } from '../services/search';
 
@@ -414,13 +414,7 @@ router.delete('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedR
     return res.status(409).json({ error: 'Kênh còn tin nhắn, hãy dùng lưu trữ (archive) thay vì xóa' });
   }
 
-  // Xoá cấu hình cấm chat của kênh nếu có
-  channelChatLocked.delete(channel.id);
-  for (const k of Array.from(mutedMembers)) {
-    if (k.startsWith(`${channel.id}:`)) mutedMembers.delete(k);
-  }
-  saveModerationData();
-
+  // Lệnh cấm chat & liên kết mời của kênh tự bị xoá theo (ON DELETE CASCADE)
   await prisma.channel.delete({ where: { id: req.params.id } });
   io.to(`channel:${req.params.id}`).emit('channel:removed', { channelId: req.params.id });
   io.emit('channel:removed', { channelId: req.params.id });
@@ -468,6 +462,7 @@ router.get('/api/admin/channels/:id/members', requireAuth, async (req: Authentic
     return res.status(403).json({ error: 'Bạn không có quyền xem hoặc quản lý thành viên kênh này' });
   }
 
+  const banned = await bannedUserIds(channel.id);
   const members = channel.members.map((m) => ({
     id: m.user.id,
     name: m.user.name,
@@ -477,7 +472,7 @@ router.get('/api/admin/channels/:id/members', requireAuth, async (req: Authentic
     avatar: m.user.avatar,
     locked: m.user.locked,
     memberRole: m.role,
-    isMuted: mutedMembers.has(`${channel.id}:${m.user.id}`),
+    isMuted: banned.has(m.user.id),
   }));
 
   res.json({
@@ -487,7 +482,7 @@ router.get('/api/admin/channels/:id/members', requireAuth, async (req: Authentic
       courseCode: channel.courseCode,
       type: channel.type,
       createdById: null,
-      isChannelLocked: channelChatLocked.has(channel.id),
+      isChannelLocked: channel.chatLocked,
       canManage,
     },
     members,

@@ -1,34 +1,31 @@
-/** Trạng thái cấm chat / khoá chat (lưu file JSON) */
-import path from 'path';
-import fs from 'fs';
+/**
+ * Cấm chat thành viên (bảng channel_bans) và cấm chat toàn nhóm (Channel.chatLocked),
+ * lưu trong PostgreSQL -> vẫn còn hiệu lực sau khi server khởi động lại.
+ */
+import { prisma } from '../db/prisma';
 
-// ==========================================
-// CHANNEL MODERATION STATE (CẤM CHAT & KHÓA CHAT)
-// ==========================================
-const SETTINGS_FILE = path.join(__dirname, '..', '..', 'channel_moderation.json');
-let moderationData: {
-  mutedMembers: string[];
-  lockedChannels: string[];
-} = { mutedMembers: [], lockedChannels: [] };
+/** Điều kiện "lệnh cấm còn hiệu lực": vô thời hạn hoặc chưa hết hạn. */
+export const activeBanWhere = () => ({ OR: [{ until: null }, { until: { gt: new Date() } }] });
 
-try {
-  if (fs.existsSync(SETTINGS_FILE)) {
-    moderationData = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
-  }
-} catch (e) {
-  console.error('Error loading moderation data', e);
+export async function isBanned(channelId: string, userId: string): Promise<boolean> {
+  const ban = await prisma.channelBan.findFirst({ where: { channelId, userId, ...activeBanWhere() }, select: { userId: true } });
+  return !!ban;
 }
 
-export const mutedMembers = new Set<string>(moderationData.mutedMembers || []);
-export const channelChatLocked = new Set<string>(moderationData.lockedChannels || []);
+/** Danh sách userId đang bị cấm chat trong kênh. */
+export async function bannedUserIds(channelId: string): Promise<Set<string>> {
+  const rows = await prisma.channelBan.findMany({ where: { channelId, ...activeBanWhere() }, select: { userId: true } });
+  return new Set(rows.map((r) => r.userId));
+}
 
-export function saveModerationData() {
-  try {
-    fs.writeFileSync(SETTINGS_FILE, JSON.stringify({
-      mutedMembers: Array.from(mutedMembers),
-      lockedChannels: Array.from(channelChatLocked),
-    }, null, 2));
-  } catch (e) {
-    console.error('Error saving moderation data', e);
-  }
+export async function banUser(channelId: string, userId: string, until: Date | null = null, reason: string | null = null) {
+  await prisma.channelBan.upsert({
+    where: { channelId_userId: { channelId, userId } },
+    create: { channelId, userId, until, reason },
+    update: { until, reason },
+  });
+}
+
+export async function unbanUser(channelId: string, userId: string) {
+  await prisma.channelBan.deleteMany({ where: { channelId, userId } });
 }

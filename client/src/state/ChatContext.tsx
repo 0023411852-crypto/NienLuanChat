@@ -62,7 +62,13 @@ export function useChat() {
 
 type AckRes<T = Record<string, unknown>> = ({ ok: true; error?: never; code?: never } & T) | { ok: false; error: string; code?: string };
 type SendAck = AckRes<{ message: Message; duplicate: boolean }>;
-const PERMANENT_ERRORS = new Set(['FORBIDDEN', 'BAD_REQUEST', 'NOT_FOUND', 'UNSUPPORTED_TYPE', 'FILE_TOO_LARGE']);
+/**
+ * Lỗi TẠM THỜI (mất mạng, hết thời gian chờ, lỗi máy chủ 5xx = 'INTERNAL'): giữ tin trong hàng đợi, tự gửi lại.
+ * Mọi lỗi khác (4xx: NOT_FOUND, FORBIDDEN, BAD_REQUEST, RATE_LIMITED...) -> trạng thái Lỗi + nút "Gửi lại",
+ * KHÔNG được im lặng bỏ qua hay coi là đã gửi.
+ */
+const TRANSIENT_ERRORS = new Set(['INTERNAL', 'NETWORK']);
+const RETRY_DELAY_MS = 5000;
 
 export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUnauthorized: () => void; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -73,6 +79,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
   const [socket, setSocket] = useState<Socket | null>(null);
   const maxSeqRef = useRef<Record<string, number>>({}); // seq lớn nhất đã thấy của TỪNG kênh (seq đánh số riêng theo kênh) -> tải bù
   const flushingRef = useRef(false);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const readSentRef = useRef<Record<string, number>>({});
   const freshRef = useRef(false);
 
@@ -115,6 +122,12 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
     const s = socketRef.current;
     if (flushingRef.current || !s?.connected) return;
     flushingRef.current = true;
+    let retryLater = false;
+    /** Đánh dấu tin bị Lỗi (chữ đỏ + nút Gửi lại); tin vẫn nằm trong hàng đợi để người dùng gửi lại. */
+    const markFailed = async (item: OutboxItem, error: string) => {
+      await outbox.put({ ...item, status: 'failed', error });
+      dispatch({ type: 'PENDING_FAILED', clientId: item.clientId, channelId: item.channelId, error });
+    };
     try {
       const items = await outbox.list(me.id);
       outer: for (let item of items) {
@@ -135,14 +148,13 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
             await outbox.put(item);
             dispatch({ type: 'PENDING', item, me });
           } catch (e) {
+            // uploadFile đã kiểm tra mã HTTP: 4xx (kể cả 404) -> ApiError status > 0; mất mạng / 5xx -> status 0
             if (e instanceof ApiError && e.status > 0) {
-              const error = `${f.name}: ${e.message}`;
-              item = { ...item, status: 'failed', error };
-              await outbox.put(item);
-              dispatch({ type: 'PENDING_FAILED', clientId: item.clientId, channelId: item.channelId, error });
+              await markFailed(item, `${f.name}: ${e.message}`);
               continue outer;
             }
-            break outer; // mất mạng -> thử lại sau
+            retryLater = true;
+            break outer; // mất mạng / lỗi máy chủ -> thử lại sau
           }
         }
         // 2) gửi tin
@@ -157,21 +169,30 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
             attachmentIds: (item.attachments ?? []).map((a) => a.id),
           });
         } catch {
-          break; // hết thời gian chờ -> giữ trong outbox, thử lại khi kết nối lại
+          retryLater = true;
+          break; // hết thời gian chờ -> giữ trong outbox, thử lại sau
         }
-        if (ack.ok) {
+        if (ack?.ok && Number.isInteger(ack.message?.seq) && ack.message.seq > 0) {
+          // CHỈ khi server trả về seq mới coi là "Đã gửi" và xoá khỏi hàng đợi
           await outbox.remove(item.clientId);
           trackSeq([ack.message]);
           dispatch({ type: 'MESSAGES', messages: [ack.message], me: me.id, countUnread: false });
-        } else if (ack.code && PERMANENT_ERRORS.has(ack.code)) {
-          await outbox.put({ ...item, status: 'failed', error: ack.error });
-          dispatch({ type: 'PENDING_FAILED', clientId: item.clientId, channelId: item.channelId, error: ack.error });
-        } else {
+        } else if (ack?.ok || (ack && (!ack.code || TRANSIENT_ERRORS.has(ack.code)))) {
+          // ok nhưng thiếu seq, hoặc lỗi máy chủ (5xx): giữ nguyên trạng thái Đang gửi, tự gửi lại sau
+          retryLater = true;
           break;
+        } else {
+          await markFailed(item, ack?.error || 'Gửi thất bại');
         }
       }
     } finally {
       flushingRef.current = false;
+    }
+    if (retryLater && !retryTimerRef.current) {
+      retryTimerRef.current = setTimeout(() => {
+        retryTimerRef.current = null;
+        void flushOutbox();
+      }, RETRY_DELAY_MS);
     }
   }, [me]);
 
@@ -417,6 +438,8 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
     return () => {
       cancelled = true;
       clearInterval(timer);
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
       navigator.serviceWorker?.removeEventListener('message', onSw);
