@@ -1,4 +1,5 @@
 /** Tạo / tìm kênh nhắn riêng 1-1 (chống trùng bằng dmKey) */
+import { joinChannelRoom } from './sessions';
 import { prisma } from '../db/prisma';
 
 /** Khoá cặp người dùng của kênh 1-1 (không phụ thuộc thứ tự) -> Channel.dmKey @unique chống tạo trùng */
@@ -26,6 +27,8 @@ export async function createDirectChannel(myId: string, otherId: string, name: s
           data: [{ channelId: existing.id, userId: myId, role: 'OWNER' }, { channelId: existing.id, userId: otherId, role: 'OWNER' }],
           skipDuplicates: true,
         });
+        joinChannelRoom(myId, existing.id);
+        joinChannelRoom(otherId, existing.id);
         return prisma.channel.findUniqueOrThrow({ where: { id: existing.id }, include: { members: { include: { user: true } } } });
       }
     }

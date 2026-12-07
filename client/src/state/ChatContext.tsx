@@ -63,12 +63,14 @@ export function useChat() {
 type AckRes<T = Record<string, unknown>> = ({ ok: true; error?: never; code?: never } & T) | { ok: false; error: string; code?: string };
 type SendAck = AckRes<{ message: Message; duplicate: boolean }>;
 /**
- * Lỗi TẠM THỜI (mất mạng, hết thời gian chờ, lỗi máy chủ 5xx = 'INTERNAL'): giữ tin trong hàng đợi, tự gửi lại.
- * Mọi lỗi khác (4xx: NOT_FOUND, FORBIDDEN, BAD_REQUEST, RATE_LIMITED...) -> trạng thái Lỗi + nút "Gửi lại",
+ * Lỗi TẠM THỜI (mất mạng, hết thời gian chờ, lỗi máy chủ 5xx = 'INTERNAL', vượt giới hạn tần suất = 'RATE_LIMITED'):
+ * giữ tin trong hàng đợi, tự gửi lại với thời gian chờ tăng dần (exponential backoff, tối đa 60 giây).
+ * Mọi lỗi khác (4xx: NOT_FOUND, FORBIDDEN, BAD_REQUEST, CONFLICT...) -> trạng thái Lỗi + nút "Gửi lại",
  * KHÔNG được im lặng bỏ qua hay coi là đã gửi.
  */
-const TRANSIENT_ERRORS = new Set(['INTERNAL', 'NETWORK']);
-const RETRY_DELAY_MS = 5000;
+const TRANSIENT_ERRORS = new Set(['INTERNAL', 'NETWORK', 'RATE_LIMITED']);
+const RETRY_BASE_MS = 2000;
+const RETRY_MAX_MS = 60_000;
 
 export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUnauthorized: () => void; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -80,6 +82,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
   const maxSeqRef = useRef<Record<string, number>>({}); // seq lớn nhất đã thấy của TỪNG kênh (seq đánh số riêng theo kênh) -> tải bù
   const flushingRef = useRef(false);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryAttemptRef = useRef(0); // số lần thử lại liên tiếp -> tính thời gian chờ
   const readSentRef = useRef<Record<string, number>>({});
   const freshRef = useRef(false);
 
@@ -111,9 +114,18 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
     return () => window.removeEventListener('khoachat:channel-avatar-updated', update);
   }, []);
 
+  /**
+   * Nâng con trỏ tải bù của từng kênh. Kênh chưa có con trỏ: bắt đầu từ tin thấy được.
+   * Kênh đã có con trỏ: chỉ nâng LIÊN TIẾP (seq = con trỏ + 1, ...) -> tin đến lệch thứ tự hay có khoảng trống
+   * chưa tải thì con trỏ dừng lại, lần tải bù sau sẽ lấy đủ (trùng thì reducer gộp theo id).
+   */
   const trackSeq = (msgs: (Message | null | undefined)[]) => {
-    for (const m of msgs) {
-      if (m && m.channelId && m.seq < Number.MAX_SAFE_INTEGER && m.seq > (maxSeqRef.current[m.channelId] ?? 0)) maxSeqRef.current[m.channelId] = m.seq;
+    const valid = msgs.filter((m): m is Message => !!m && !!m.channelId && Number.isInteger(m.seq) && m.seq > 0 && m.seq < Number.MAX_SAFE_INTEGER);
+    valid.sort((a, b) => a.seq - b.seq);
+    for (const m of valid) {
+      const cur = maxSeqRef.current[m.channelId];
+      if (cur === undefined) maxSeqRef.current[m.channelId] = m.seq;
+      else if (m.seq === cur + 1) maxSeqRef.current[m.channelId] = m.seq;
     }
   };
 
@@ -149,7 +161,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
             dispatch({ type: 'PENDING', item, me });
           } catch (e) {
             // uploadFile đã kiểm tra mã HTTP: 4xx (kể cả 404) -> ApiError status > 0; mất mạng / 5xx -> status 0
-            if (e instanceof ApiError && e.status > 0) {
+            if (e instanceof ApiError && e.status > 0 && !TRANSIENT_ERRORS.has(e.code ?? '')) {
               await markFailed(item, `${f.name}: ${e.message}`);
               continue outer;
             }
@@ -173,6 +185,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
           break; // hết thời gian chờ -> giữ trong outbox, thử lại sau
         }
         if (ack?.ok && Number.isInteger(ack.message?.seq) && ack.message.seq > 0) {
+          retryAttemptRef.current = 0;
           // CHỈ khi server trả về seq mới coi là "Đã gửi" và xoá khỏi hàng đợi
           await outbox.remove(item.clientId);
           trackSeq([ack.message]);
@@ -189,36 +202,59 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
       flushingRef.current = false;
     }
     if (retryLater && !retryTimerRef.current) {
+      const attempt = retryAttemptRef.current++;
+      const delay = Math.min(RETRY_BASE_MS * 2 ** attempt, RETRY_MAX_MS) * (0.75 + Math.random() * 0.5); // có jitter
       retryTimerRef.current = setTimeout(() => {
         retryTimerRef.current = null;
         void flushOutbox();
-      }, RETRY_DELAY_MS);
+      }, delay);
     }
   }, [me]);
 
   /** Tải bù tin nhắn bị lỡ trong lúc mất kết nối. */
+  /**
+   * Tải bù tin bị lỡ theo trang: lặp đến khi server báo hết (hasMore=false).
+   * Con trỏ mỗi kênh chỉ nâng tới seq server ĐÃ TRẢ (res.cursors) -> không nhảy qua khoảng trống chưa tải.
+   */
   const syncMissed = useCallback(async () => {
-    const res = await api<{ messages: Message[]; hasMore: boolean; channels: Channel[]; online: string[] }>(
-      `/api/sync?cursors=${encodeURIComponent(JSON.stringify(maxSeqRef.current))}`,
-    );
-    const chs = res.channels || [];
-    dispatch({ type: 'CHANNELS', channels: chs, online: res.online || [], resetMessages: res.hasMore });
-    trackSeq(res.messages || []);
-    trackSeq(chs.map((c) => c?.lastMessage));
-    if (!res.hasMore) {
-      dispatch({ type: 'MESSAGES', messages: res.messages || [], me: me.id, countUnread: false });
-      const otherMsgs = (res.messages || []).filter((m) => m.senderId !== me.id);
-      if (otherMsgs.length && socketRef.current?.connected) {
-        const byChan = new Map<string, number>();
-        for (const m of otherMsgs) {
-          byChan.set(m.channelId, Math.max(byChan.get(m.channelId) || 0, m.seq));
-        }
-        for (const [cid, maxSeq] of byChan.entries()) {
-          socketRef.current.emit('message:received', { channelId: cid, maxSeq });
-        }
+    type SyncRes = { messages: Message[]; hasMore: boolean; cursors?: Record<string, number>; channels?: Channel[]; online: string[] };
+    const known = new Set(Object.keys(maxSeqRef.current));
+    for (let page = 0; page < 100; page++) {
+      const res = await api<SyncRes>(
+        `/api/sync?channels=${page === 0 ? 1 : 0}&cursors=${encodeURIComponent(JSON.stringify(maxSeqRef.current))}`,
+      );
+      if (page === 0 && res.channels) {
+        dispatch({ type: 'CHANNELS', channels: res.channels, online: res.online || [], resetMessages: false });
+        // Kênh CHƯA có con trỏ: bắt đầu theo dõi từ tin mới nhất (lịch sử tải khi mở kênh).
+        trackSeq(res.channels.filter((c) => c && !known.has(c.id)).map((c) => c.lastMessage));
       }
+      const msgs = res.messages || [];
+      dispatch({ type: 'MESSAGES', messages: msgs, me: me.id, countUnread: false });
+      for (const [cid, seq] of Object.entries(res.cursors || {})) {
+        if (seq > (maxSeqRef.current[cid] ?? 0)) maxSeqRef.current[cid] = seq;
+      }
+      // Báo "đã nhận" cho tin của người khác vừa tải bù
+      const byChan = new Map<string, number>();
+      for (const m of msgs) if (m.senderId !== me.id) byChan.set(m.channelId, Math.max(byChan.get(m.channelId) || 0, m.seq));
+      if (socketRef.current?.connected) {
+        for (const [cid, maxSeq] of byChan) socketRef.current.emit('message:received', { channelId: cid, maxSeq });
+      }
+      if (!res.hasMore) break;
     }
     readSentRef.current = {};
+    // Sửa / thu hồi / ghim xảy ra lúc mất mạng không tạo seq mới nên tải bù theo seq không thấy:
+    // làm mới trang tin mới nhất và danh sách ghim của kênh đang mở (giới hạn đã ghi trong README).
+    const active = stateRef.current.activeId;
+    if (active && stateRef.current.messages[active]) {
+      try {
+        const latest = await api<{ messages: Message[] }>(`/api/channels/${active}/messages?limit=50`);
+        dispatch({ type: 'MESSAGES', messages: latest.messages, me: me.id, countUnread: false });
+        const pins = await api<{ messages: Message[] }>(`/api/channels/${active}/pins`);
+        dispatch({ type: 'PINS', channelId: active, messages: pins.messages });
+      } catch {
+        /* bỏ qua: lần kết nối sau sẽ làm mới */
+      }
+    }
   }, [me.id]);
 
   const refreshChannel = useCallback(async (channelId: string) => {
@@ -346,7 +382,14 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
         if (!firstConnect || !freshRef.current) await syncMissed();
         freshRef.current = true;
       } catch (e) {
-        console.warn('Tải bù thất bại', e);
+        console.warn('Tải bù thất bại, thử lại sau', e);
+        // Thử lại vài lần với thời gian chờ tăng dần khi vẫn còn kết nối
+        let attempt = 0;
+        const retrySync = () => {
+          if (cancelled || !s.connected || attempt >= 5) return;
+          setTimeout(() => syncMissed().catch(() => { attempt++; retrySync(); }), 2000 * 2 ** attempt++);
+        };
+        retrySync();
       }
       firstConnect = false;
       flushOutbox();
@@ -356,8 +399,8 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
       dispatch({ type: 'CONNECTION', value: 'offline' });
       if (err.data?.code === 'UNAUTHORIZED' || err.data?.code === 'LOCKED') onUnauthorized();
     });
-    s.on('session:revoked', () => {
-      toast.push({ kind: 'error', title: 'Tài khoản đã bị khoá', body: 'Vui lòng liên hệ quản trị viên.' });
+    s.on('session:revoked', (p?: { reason?: string }) => {
+      toast.push({ kind: 'error', title: p?.reason || 'Phiên đăng nhập đã bị thu hồi', body: 'Vui lòng đăng nhập lại hoặc liên hệ quản trị viên.' });
       onUnauthorized();
     });
     s.on('message:new', (m: Message) => {
@@ -391,7 +434,11 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
       }
     });
     s.on('channel:cleared', ({ channel }: { channel: Channel }) => { if (channel?.id) dispatch({ type: 'CHANNEL_CLEARED', channel }); });
-    s.on('channel:removed', ({ channelId }: { channelId: string }) => dispatch({ type: 'CHANNEL_REMOVE', channelId }));
+    s.on('channel:removed', ({ channelId }: { channelId: string }) => {
+      dispatch({ type: 'CHANNEL_REMOVE', channelId });
+      delete maxSeqRef.current[channelId];
+      void cache.removeChannel(me.id, channelId).catch(() => {});
+    });
     s.on('friends:updated', () => loadFriends());
     s.on('presence:init', ({ online }: { online: string[] }) => dispatch({ type: 'PRESENCE_INIT', online }));
     s.on('presence', (p: { userId: string; online: boolean; lastSeenAt?: string }) => dispatch({ type: 'PRESENCE', ...p }));
@@ -556,7 +603,13 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
         files,
       };
       dispatch({ type: 'PENDING', item, me });
-      await outbox.put(item); // lưu trước khi gửi -> không mất tin nếu rớt mạng / đóng tab
+      try {
+        await outbox.put(item); // lưu trước khi gửi -> không mất tin nếu rớt mạng / đóng tab
+      } catch {
+        // Hết dung lượng / trình duyệt chặn IndexedDB: báo thật cho người dùng, không giả vờ đã lưu
+        dispatch({ type: 'PENDING_FAILED', clientId: item.clientId, channelId, error: 'Không lưu được tin vào bộ nhớ máy (có thể đã hết dung lượng)' });
+        return;
+      }
       flushOutbox();
     },
     [me, flushOutbox],

@@ -1,8 +1,9 @@
 /** Danh sách kênh, cài đặt, rời kênh, xoá đoạn chat, tạo cộng đồng */
+import { leaveChannelRoom } from '../services/sessions';
 import { Router } from 'express';
 import crypto from 'crypto';
 import { io } from '../core/context';
-import { prisma } from '../db/prisma';
+import { createMessage, prisma } from '../db/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { checkChannelAccess, getFormattedChannel } from '../services/channels';
 import { onlineUsers } from '../state/presence';
@@ -68,6 +69,7 @@ router.delete('/api/channels/:id/membership', requireAuth, async (req: Authentic
   await prisma.channelMember.deleteMany({
     where: { channelId, userId },
   });
+  leaveChannelRoom(userId, channelId);
 
   io.to(`channel:${channelId}`).emit('channel:changed', { channelId });
   res.json({ ok: true });
@@ -111,7 +113,7 @@ router.post('/api/channels/community', requireAuth, async (req: AuthenticatedReq
   });
 
   // Tạo tin nhắn hệ thống chào mừng
-  await prisma.message.create({
+  await createMessage({
     data: {
       clientId: crypto.randomUUID(),
       channelId: channel.id,

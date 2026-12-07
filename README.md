@@ -111,7 +111,7 @@ Web Push chỉ hoạt động trên `http://localhost` hoặc **HTTPS** (yêu c�
 ### 4. Tạo bảng & dữ liệu mẫu
 
 ```bash
-npm run db:migrate     # chạy migration Prisma (tạo bảng + chỉ mục full-text search)
+npm run db:migrate     # đồng bộ schema Prisma vào DB dev (db push: tạo bảng, cột, chỉ mục)
 npm run db:seed        # tạo dữ liệu mẫu (XOÁ dữ liệu cũ!)
 ```
 
@@ -341,6 +341,64 @@ Socket `message:send` giới hạn 30 tin / phút / người dùng; khi vượt 
 - **seq theo kênh** được cấp bằng `UPDATE "Channel" SET "lastSeq" = "lastSeq" + 1 … RETURNING` **trong cùng transaction** với lệnh tạo tin (`nextSeq` trong `server/src/db/prisma.ts`) → không trùng, không nhảy cóc.
 - **Lưu trong PostgreSQL** (không còn bộ nhớ / file JSON): `ChannelMember.lastDeliveredSeq` (đã nhận, chỉ tăng bằng `GREATEST`), bảng `channel_bans` (cấm chat, có thời hạn), `Channel.chatLocked` (khoá chat nhóm), bảng `invite_links` (liên kết mời có hạn dùng / số lượt / thu hồi).
   Kiểm tra: cấm 1 sinh viên, tạo 1 link mời, tắt server rồi bật lại → cả hai vẫn còn hiệu lực.
+
+## Phân quyền & phiên đăng nhập (nhóm P0 của kế hoạch tối ưu)
+
+- **Một chính sách quyền chung** (`checkChannelAccess` trong `server/src/services/channels.ts`), REST và Socket cùng gọi qua `server/src/services/messages.ts`:
+  - **DM:** chỉ 2 người tham gia mới đọc/gửi/tìm/tải tệp; **ADMIN không đọc DM** của người khác.
+  - **Lớp học phần / nhóm:** phải là thành viên. GV chỉ quản lý lớp mình là thành viên (không phải mọi lớp). ADMIN quản trị kênh nhưng tìm kiếm chỉ trong kênh mình tham gia.
+  - **Thông báo chung:** mọi tài khoản xem; GV/ADMIN đăng. **Kênh lưu trữ:** chỉ đọc (không gửi/sửa/thu hồi/ghim).
+  - **Liên kết mời:** chỉ chủ/phó nhóm, GV của lớp, ADMIN; không dùng cho DM / kênh thông báo.
+- **Gửi tin an toàn:** kiểm tra quyền xem kênh *trước* khi trả bản trùng `clientId` (clientId của người khác → `CONFLICT`, không lộ nội dung).
+  Reply phải cùng kênh; mention chỉ thành viên kênh; tệp phải cùng kênh, do chính mình tải lên và chưa gắn tin khác.
+  Cấp seq, tạo tin, gắn tệp, mention nằm trong **một transaction** — lỗi ở bất kỳ bước nào thì rollback toàn bộ (không tin rác, không nhảy seq).
+- **Phiên:** JWT mang `tokenVersion`; REST và Socket cùng kiểm tra trong CSDL (còn tồn tại, chưa khoá, phiên chưa bị thu hồi, vai trò lấy từ CSDL).
+  Khoá tài khoản / đặt lại mật khẩu → mọi phiên cũ hết hiệu lực và socket đang mở bị ngắt ngay. Đổi vai trò → socket đang mở dùng vai trò mới.
+  *Giới hạn:* `POST /api/auth/logout` chỉ đăng xuất máy hiện tại (xoá token phía client); `POST /api/auth/logout-all` thu hồi phiên ở mọi thiết bị.
+- **Đăng ký công khai tắt mặc định** (`ALLOW_PUBLIC_REGISTER=false`): tài khoản do quản trị viên tạo / nhập CSV. Nếu bật, có thể giới hạn tên miền
+  bằng `REGISTER_EMAIL_DOMAIN` (chỉ là lọc tên miền, không phải xác minh danh tính). Tài khoản tự đăng ký chỉ tự vào kênh thông báo chung.
+- Regression test: `cd server && npm run test:p0` (cần DB test đã `npm run db:reset`).
+
+## Đồng bộ, hàng đợi và giới hạn (nhóm P1)
+
+- **Đã đọc / đã nhận** (`server/src/services/reads.ts`): REST `/read`, Socket `channel:read` và `message:ack` dùng chung một hàm —
+  con trỏ chỉ tăng (cập nhật nguyên tử), không vượt `Channel.lastSeq`, `lastReadMessageId` lấy đúng tin theo seq; kết quả thực tế được phát cho
+  mọi tab của chính mình (`user:<id>`) và cho kênh. Đọc đồng nghĩa đã nhận. "Đã nhận" chỉ ghi khi client báo, không suy ra từ online.
+- **Hàng đợi gửi (outbox):** lỗi tạm thời (mất mạng, hết giờ chờ, 5xx, `RATE_LIMITED`) tự gửi lại với thời gian chờ tăng dần (2 s → tối đa 60 s);
+  lỗi khác hiện *Lỗi* + *Gửi lại*. Không lưu được vào IndexedDB (hết dung lượng) thì báo lỗi ngay. Hàng đợi tách theo tài khoản;
+  đăng xuất khi còn tin chưa gửi sẽ hỏi xác nhận (tin vẫn giữ trên máy, tự gửi khi tài khoản đó đăng nhập lại).
+- **Tải bù** `GET /api/sync?cursors={...}&limit=1..200&channels=0|1`: tối đa `limit` tin *mỗi kênh* mỗi lần (mặc định 100), trả `cursors` và
+  `hasMore` thật; client lặp đến hết và chỉ nâng con trỏ liên tiếp (không nhảy qua khoảng trống). Cursor sai kiểu → 400.
+  Socket vào phòng kênh ngay trong handshake nên không lỡ tin giữa lúc kết nối và lúc tải bù. Tải bù lỗi → tự thử lại.
+  *Giới hạn:* sửa / thu hồi / ghim lúc mất mạng không tạo seq mới; khi kết nối lại chỉ làm mới 50 tin mới nhất và danh sách ghim của kênh đang mở.
+- **Thành viên:** thêm / xoá / rời kênh / tham gia qua link cập nhật phòng Socket ở mọi tab; người bị xoá ngừng nhận tin ngay, nhận
+  `channel:removed` và bản sao offline của kênh bị xoá khỏi máy. `typing` chỉ phát trong kênh mình tham gia, có giới hạn tần suất.
+- **Giới hạn & lỗi:** nội dung ≤ 10.000 ký tự, ≤ 10 tệp, ≤ 50 mention mỗi tin; JSON ≤ 2 MB; gói Socket.IO ≤ 1 MB. Giới hạn tần suất:
+  gửi tin 30/phút, đăng nhập 30/phút/IP, đăng ký 5/10 phút/IP, tìm kiếm 60/phút, tải tệp 30/phút. `X-Forwarded-For` chỉ được tin khi đặt `TRUST_PROXY`.
+  Lỗi trả mã chuẩn (`BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `INTERNAL`), không lộ stack.
+  Lỗi trong route async được bắt (`server/src/lib/asyncErrors.ts`) thay vì làm sập tiến trình.
+- **Tải tệp:** kiểm tra quyền gửi *trước* khi ghi tệp ra đĩa; MIME do server xác định theo đuôi đã kiểm tra (bỏ qua MIME trình duyệt gửi);
+  chỉ ảnh / PDF / âm thanh / video hiển thị inline, còn lại luôn tải xuống; lỗi CSDL thì xoá tệp tạm.
+- Regression test: `cd server && npm run test:p1` (nếu vừa chạy `test:p0` thì đợi 1 phút vì giới hạn 30 tin/phút).
+
+## CSDL, hiệu năng và vận hành (nhóm P2)
+
+- **Migration:** `prisma/migrations/0_init` là baseline sinh từ `schema.prisma` (các migration viết tay cũ chuyển sang
+  `prisma/migrations_archive/`, xem README trong đó). DB mới: `npm run db:deploy`. DB dev/test: `npm run db:reset` (xoá sạch + seed — **không**
+  dùng trên DB thật). DB đang có dữ liệu tạo bằng `db push`: sao lưu, `npm run db:migrate`, rồi `npm run db:baseline`.
+- **Index theo truy vấn thực tế:** `ChannelMember(userId)`, `Attachment(channelId, createdAt)`, `Attachment(messageId)`, `Mention(userId)`,
+  `PushSubscription(userId)`, `Message(channelId, pinned)`, `User(studentCode)` (chưa kiểm bằng `EXPLAIN ANALYZE` vì chưa có DB test có dữ liệu lớn).
+- **Tìm không dấu không còn tải cả bảng vào Node:** thêm cột `User.nameSearch`, `Channel.nameSearch`, `Attachment.filenameSearch`
+  (cùng `Message.contentSearch`) — tự ghi khi tạo/sửa, điền bù khi khởi động; tìm bằng `LIKE` trong PostgreSQL. Không dùng extension.
+- **Lịch sử tin:** keyset theo seq, `limit` 1..100, lấy `limit+1` nên `hasMore` / `hasNewer` chính xác; hỗ trợ `?around=<messageId>`
+  (nhảy tới kết quả tìm kiếm). Danh sách ghim tối đa 100, ẩn tin đã thu hồi.
+- **Không tải dữ liệu nhạy cảm:** tin nhắn chỉ lấy `id, name, avatar, role` của người gửi; API quản trị không trả hash mật khẩu.
+  bcrypt chạy async (không chặn realtime khi đăng nhập / nhập CSV). Mật khẩu đặt lại dùng `crypto.randomBytes`.
+- **Web:** CORS chỉ cho `CLIENT_ORIGIN`; header `nosniff`, `no-referrer`, `X-Frame-Options: DENY`; `.gitignore` chặn mọi `.env.*` (trừ file mẫu).
+- **Vận hành:** `GET /api/health?db=1` kiểm tra CSDL (503 nếu lỗi); Ctrl+C / SIGTERM tắt êm (đóng socket, HTTP, Prisma).
+- **Còn lại (chưa làm):** mã QR link mời đang tạo qua dịch vụ ngoài `api.qrserver.com` (link mời bị gửi ra bên thứ ba — nên thay bằng thư viện
+  tạo QR cục bộ); chưa đo benchmark / EXPLAIN; danh sách `ackUserIds` vẫn tính cho từng tin (ổn với lớp vài chục người, nhóm rất đông nên đổi
+  sang tổng số + endpoint chi tiết); chưa có CI.
 
 ## Hướng phát triển khi có thể
 

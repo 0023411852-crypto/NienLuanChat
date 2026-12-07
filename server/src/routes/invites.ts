@@ -2,8 +2,10 @@
 import { Router } from 'express';
 import crypto from 'crypto';
 import { io } from '../core/context';
+import { joinChannelRoom } from '../services/sessions';
 import { prisma } from '../db/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
+import { checkChannelAccess } from '../services/channels';
 
 const router = Router();
 
@@ -17,20 +19,33 @@ function inviteUrl(req: AuthenticatedRequest, code: string) {
   return `${origin}/#/join/${code}`;
 }
 
+/** Chỉ người quản lý kênh (chủ/phó nhóm, GV của lớp, ADMIN) mới tạo/xem/thu hồi liên kết; không áp dụng cho DM và kênh thông báo. */
+async function requireInviteManager(req: AuthenticatedRequest, res: any): Promise<boolean> {
+  const access = await checkChannelAccess(req.params.id, req.user!.id, req.user!.role);
+  if (!access.channel) { res.status(404).json({ error: 'Kênh không tồn tại', code: 'NOT_FOUND' }); return false; }
+  if (!['COMMUNITY', 'CLASS'].includes(access.channel.type)) {
+    res.status(400).json({ error: 'Kênh này không dùng liên kết mời', code: 'BAD_REQUEST' }); return false;
+  }
+  if (!access.canManage) { res.status(403).json({ error: 'Bạn không có quyền quản lý liên kết mời của kênh này', code: 'FORBIDDEN' }); return false; }
+  return true;
+}
+
 async function currentLink(channelId: string) {
   const links = await prisma.inviteLink.findMany({ where: { channelId, revoked: false }, orderBy: { createdAt: 'desc' } });
   return links.find(usable) ?? null;
 }
 
 router.get('/api/admin/channels/:id/invite', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (!(await requireInviteManager(req, res))) return;
   const link = await currentLink(req.params.id);
   res.json({ active: !!link, url: link ? inviteUrl(req, link.code) : '' });
 });
 
 // Tạo liên kết mới (liên kết cũ của kênh bị thu hồi). Tuỳ chọn: expiresInHours, maxUses
 router.post('/api/admin/channels/:id/invite', requireAuth, async (req: AuthenticatedRequest, res) => {
-  const channel = await prisma.channel.findUnique({ where: { id: req.params.id } });
-  if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
+  if (!(await requireInviteManager(req, res))) return;
+  const channel = (await prisma.channel.findUnique({ where: { id: req.params.id } }))!;
+  if (channel.archived) return res.status(400).json({ error: 'Kênh đã lưu trữ', code: 'BAD_REQUEST' });
 
   const hours = Number(req.body?.expiresInHours);
   const maxUses = Number(req.body?.maxUses);
@@ -51,6 +66,7 @@ router.post('/api/admin/channels/:id/invite', requireAuth, async (req: Authentic
 });
 
 router.delete('/api/admin/channels/:id/invite', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (!(await requireInviteManager(req, res))) return;
   await prisma.inviteLink.updateMany({ where: { channelId: req.params.id, revoked: false }, data: { revoked: true } });
   res.json({ ok: true });
 });
@@ -62,6 +78,10 @@ router.post('/api/channels/join/:token', requireAuth, async (req: AuthenticatedR
   }
   const channelId = link.channelId;
   const userId = req.user!.id;
+  const channel = await prisma.channel.findUnique({ where: { id: channelId }, select: { type: true, archived: true } });
+  if (!channel || channel.archived || !['COMMUNITY', 'CLASS'].includes(channel.type)) {
+    return res.status(404).json({ error: 'Liên kết mời không tồn tại hoặc đã hết hạn' });
+  }
 
   const already = await prisma.channelMember.findUnique({ where: { channelId_userId: { channelId, userId } } });
   if (!already) {
@@ -77,6 +97,7 @@ router.post('/api/channels/join/:token', requireAuth, async (req: AuthenticatedR
       create: { channelId, userId, role: 'MEMBER' },
       update: {},
     });
+    joinChannelRoom(userId, channelId);
   }
 
   io.to(`channel:${channelId}`).emit('channel:changed', { channelId });

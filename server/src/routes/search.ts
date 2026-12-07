@@ -2,13 +2,15 @@
 import { Router } from 'express';
 import { prisma } from '../db/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
-import { formatMessage } from '../services/channels';
+import { formatMessage, MESSAGE_INCLUDE, PUBLIC_USER_SELECT } from '../services/channels';
 import { containsFilter } from '../services/search';
+import { checkChannelAccess } from '../services/channels';
+import { rateLimit } from '../lib/rateLimit';
 
 const router = Router();
 
 // Tìm kiếm tổng hợp (Tin nhắn, theo từ khoá, kênh, người gửi, có tệp đính kèm)
-router.get('/api/search', requireAuth, async (req: AuthenticatedRequest, res) => {
+router.get('/api/search', requireAuth, rateLimit('search', 60, 60_000), async (req: AuthenticatedRequest, res) => {
   const q = ((req.query.q as string) || '').trim();
   const channelId = req.query.channelId as string | undefined;
   const senderId = req.query.senderId as string | undefined;
@@ -25,7 +27,7 @@ router.get('/api/search', requireAuth, async (req: AuthenticatedRequest, res) =>
   });
   const chIds = myMemberships.map((m) => m.channelId);
   // Không trả về tin đã 'xoá đoạn chat' phía mình
-  const notCleared = { OR: myMemberships.map((m) => ({ channelId: m.channelId, seq: { gt: m.clearedSeq } })) };
+  const notCleared = { OR: [{ channelId: { notIn: chIds } }, ...myMemberships.map((m) => ({ channelId: m.channelId, seq: { gt: m.clearedSeq } }))] };
 
   const where: any = {
     deletedAt: null,
@@ -34,13 +36,13 @@ router.get('/api/search', requireAuth, async (req: AuthenticatedRequest, res) =>
     Object.assign(where, await containsFilter('Message', 'content', q));
   }
   if (channelId) {
-    // Ràng buộc bảo mật: chỉ được tìm kiếm trong kênh mà mình là thành viên
-    if (req.user!.role !== 'ADMIN' && !chIds.includes(channelId)) {
+    // Ràng buộc bảo mật: chỉ tìm trong kênh được phép xem (chính sách chung; DM chỉ người tham gia)
+    if (!(await checkChannelAccess(channelId, userId, req.user!.role)).canView) {
       return res.status(403).json({ error: 'Bạn không có quyền tìm kiếm trong kênh này' });
     }
     where.channelId = channelId;
-  } else if (req.user!.role !== 'ADMIN') {
-    where.channelId = { in: chIds };
+  } else {
+    where.channelId = { in: chIds }; // kể cả ADMIN: chỉ kênh mình tham gia
   }
   if (senderId) {
     where.senderId = senderId;
@@ -48,18 +50,13 @@ router.get('/api/search', requireAuth, async (req: AuthenticatedRequest, res) =>
   if (hasFile) {
     where.attachments = { some: {} };
   }
-  if (req.user!.role !== 'ADMIN') where.AND = [notCleared];
+  where.AND = [notCleared];
 
   const messages = await prisma.message.findMany({
     where,
     take: 50,
     orderBy: { createdAt: 'desc' },
-    include: {
-      sender: true,
-      attachments: true,
-      replyTo: { include: { sender: true, attachments: true } },
-      mentions: { include: { user: true } },
-    },
+    include: MESSAGE_INCLUDE,
   });
 
   const formatted = messages.map(formatMessage);
@@ -72,7 +69,7 @@ router.get('/api/search', requireAuth, async (req: AuthenticatedRequest, res) =>
 });
 
 // Tìm kiếm tin nhắn
-router.get('/api/search/messages', requireAuth, async (req: AuthenticatedRequest, res) => {
+router.get('/api/search/messages', requireAuth, rateLimit('search', 60, 60_000), async (req: AuthenticatedRequest, res) => {
   const q = (req.query.q as string || '').trim();
   if (!q) return res.json({ results: [], total: 0 });
 
@@ -83,27 +80,20 @@ router.get('/api/search/messages', requireAuth, async (req: AuthenticatedRequest
   });
   const chIds = myMemberships.map((m) => m.channelId);
   // Không trả về tin đã 'xoá đoạn chat' phía mình
-  const notCleared = { OR: myMemberships.map((m) => ({ channelId: m.channelId, seq: { gt: m.clearedSeq } })) };
+  const notCleared = { OR: [{ channelId: { notIn: chIds } }, ...myMemberships.map((m) => ({ channelId: m.channelId, seq: { gt: m.clearedSeq } }))] };
 
   const where: any = {
     ...(await containsFilter('Message', 'content', q)),
     deletedAt: null,
   };
-  if (req.user!.role !== 'ADMIN') {
-    where.channelId = { in: chIds };
-  }
-  if (req.user!.role !== 'ADMIN') where.AND = [notCleared];
+  where.channelId = { in: chIds }; // kể cả ADMIN: không tìm trong DM / kênh mình không tham gia
+  where.AND = [notCleared];
 
   const messages = await prisma.message.findMany({
     where,
     take: 30,
     orderBy: { createdAt: 'desc' },
-    include: {
-      sender: true,
-      attachments: true,
-      replyTo: { include: { sender: true, attachments: true } },
-      mentions: { include: { user: true } },
-    },
+    include: MESSAGE_INCLUDE,
   });
 
   res.json({
@@ -116,7 +106,7 @@ router.get('/api/search/messages', requireAuth, async (req: AuthenticatedRequest
 });
 
 // Tìm kiếm tệp
-router.get('/api/search/files', requireAuth, async (req: AuthenticatedRequest, res) => {
+router.get('/api/search/files', requireAuth, rateLimit('search', 60, 60_000), async (req: AuthenticatedRequest, res) => {
   const q = (req.query.q as string || '').trim();
   const userId = req.user!.id;
   const myMemberships = await prisma.channelMember.findMany({
@@ -129,19 +119,21 @@ router.get('/api/search/files', requireAuth, async (req: AuthenticatedRequest, r
   if (q) Object.assign(where, await containsFilter('Attachment', 'filename', q));
   const channelId = req.query.channelId as string | undefined;
   if (channelId) {
-    if (req.user!.role !== 'ADMIN' && !chIds.includes(channelId)) {
+    if (!(await checkChannelAccess(channelId, userId, req.user!.role)).canView) {
       return res.status(403).json({ error: 'Bạn không có quyền tìm kiếm tệp trong kênh này' });
     }
     where.channelId = channelId;
-  } else if (req.user!.role !== 'ADMIN') {
+  } else {
     where.channelId = { in: chIds };
   }
+  // Chỉ tệp đã gửi trong tin chưa thu hồi (không lộ tệp đang chờ gửi / đã thu hồi)
+  where.message = { is: { deletedAt: null } };
 
   const files = await prisma.attachment.findMany({
     where,
     take: 30,
     orderBy: { createdAt: 'desc' },
-    include: { uploader: true, channel: true },
+    include: { uploader: { select: PUBLIC_USER_SELECT }, channel: { select: { id: true, name: true, type: true, courseCode: true } } },
   });
   res.json({
     files: files.map((f) => ({

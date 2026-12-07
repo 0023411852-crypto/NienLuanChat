@@ -8,32 +8,46 @@ import { prisma, removeAccents } from '../db/prisma';
 type SearchTable = 'Message' | 'Attachment' | 'User' | 'Channel';
 
 
-/** Gọi một lần khi khởi động: điền contentSearch cho tin cũ chưa có (dữ liệu tạo trước khi thêm cột). */
+/**
+ * Gọi một lần khi khởi động: điền cột tìm kiếm cho dữ liệu cũ chưa có (tạo trước khi thêm cột).
+ * Đi qua update() của prisma đã mở rộng để dùng đúng một hàm removeAccents.
+ */
 export async function prepareSearch(): Promise<void> {
-  try {
-    for (;;) {
-      const rows = await prisma.message.findMany({ where: { contentSearch: null }, select: { id: true, content: true }, take: 500 });
-      if (!rows.length) break;
-      await prisma.$transaction(rows.map((r) => prisma.message.update({ where: { id: r.id }, data: { content: r.content } })));
+  const jobs: [string, string, string][] = [
+    ['message', 'content', 'contentSearch'],
+    ['user', 'name', 'nameSearch'],
+    ['channel', 'name', 'nameSearch'],
+    ['attachment', 'filename', 'filenameSearch'],
+  ];
+  for (const [model, source, target] of jobs) {
+    const d = (prisma as any)[model];
+    try {
+      for (;;) {
+        const rows = await d.findMany({ where: { [target]: null }, select: { id: true, [source]: true }, take: 500 });
+        if (!rows.length) break;
+        await prisma.$transaction(rows.map((r: any) => d.update({ where: { id: r.id }, data: { [source]: r[source] } })));
+      }
+    } catch (e) {
+      console.warn(`⚠️  Không điền được ${model}.${target}:`, (e as Error).message);
     }
-  } catch (e) {
-    console.warn('⚠️  Không điền được contentSearch:', (e as Error).message);
   }
 }
 
+const SEARCH_COLUMN: Record<SearchTable, Record<string, string>> = {
+  Message: { content: 'contentSearch' },
+  User: { name: 'nameSearch' },
+  Channel: { name: 'nameSearch' },
+  Attachment: { filename: 'filenameSearch' },
+};
+
 /**
- * Điều kiện Prisma "cột chứa q" (không dấu, không phân biệt hoa thường).
- * - Message.content: so LIKE trên cột contentSearch trong CSDL.
- * - Tên người dùng / kênh / tệp (bảng nhỏ): bỏ dấu và so khớp ngay trong Node.
+ * Điều kiện Prisma "cột chứa q" (không dấu, không phân biệt hoa thường): so LIKE trên cột đã chuẩn hoá
+ * ngay trong CSDL (Prisma tự thoát % _ \). Không còn tải cả bảng vào Node để lọc.
  */
 export async function containsFilter(table: SearchTable, column: string, q: string): Promise<any> {
   const keyword = removeAccents(q.trim());
   if (!keyword) return {};
-  if (table === 'Message' && column === 'content') {
-    return { contentSearch: { contains: keyword } }; // Prisma tự thoát % _ và sinh LIKE '%...%'
-  }
-  const delegate = (prisma as any)[table.charAt(0).toLowerCase() + table.slice(1)];
-  const rows: Record<string, string>[] = await delegate.findMany({ select: { id: true, [column]: true } });
-  const ids = rows.filter((r) => removeAccents(String(r[column] ?? '')).includes(keyword)).map((r) => r.id);
-  return { id: { in: ids } };
+  const col = SEARCH_COLUMN[table]?.[column];
+  if (!col) throw new Error(`Không hỗ trợ tìm không dấu trên ${table}.${column}`);
+  return { [col]: { contains: keyword } };
 }

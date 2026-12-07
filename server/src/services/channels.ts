@@ -5,6 +5,16 @@ import { isBanned } from '../state/moderation';
 // ==========================================
 // FORMATTERS
 // ==========================================
+/** Chỉ lấy các trường công khai của người dùng (không tải hash mật khẩu / tokenVersion). */
+export const PUBLIC_USER_SELECT = { id: true, name: true, avatar: true, role: true } as const;
+
+/** include chuẩn cho tin nhắn: đủ cho formatMessage, không kéo dữ liệu nhạy cảm. */
+export const MESSAGE_INCLUDE = {
+  sender: { select: PUBLIC_USER_SELECT },
+  attachments: true,
+  replyTo: { include: { sender: { select: PUBLIC_USER_SELECT }, attachments: { select: { id: true } } } },
+  mentions: { include: { user: { select: { id: true, name: true } } } },
+} as const;
 export function formatMessage(m: any) {
   return {
     id: m.id,
@@ -28,7 +38,7 @@ export function formatMessage(m: any) {
           senderName: m.replyTo.sender?.name || 'Người dùng',
           content: m.replyTo.deletedAt ? 'Tin nhắn đã bị thu hồi' : m.replyTo.content.slice(0, 200),
           deleted: Boolean(m.replyTo.deletedAt),
-          attachmentCount: m.replyTo.attachments?.length || 0,
+          attachmentCount: m.replyTo.deletedAt ? 0 : m.replyTo.attachments?.length || 0,
         }
       : null,
     pinned: m.pinned,
@@ -37,7 +47,7 @@ export function formatMessage(m: any) {
     createdAt: m.createdAt.toISOString(),
     editedAt: m.editedAt ? m.editedAt.toISOString() : null,
     deletedAt: m.deletedAt ? m.deletedAt.toISOString() : null,
-    attachments: (m.attachments || []).map((a: any) => ({
+    attachments: (m.deletedAt ? [] : m.attachments || []).map((a: any) => ({
       id: a.id,
       filename: a.filename,
       mime: a.mime,
@@ -48,11 +58,11 @@ export function formatMessage(m: any) {
       uploaderId: a.uploaderId,
       createdAt: a.createdAt.toISOString(),
     })),
-    mentions: (m.mentions || []).map((mt: any) => ({
+    mentions: (m.deletedAt ? [] : m.mentions || []).map((mt: any) => ({
       id: mt.user?.id || mt.userId,
       name: mt.user?.name || '',
     })),
-    mentionAll: Boolean(m.mentionAll),
+    mentionAll: !m.deletedAt && Boolean(m.mentionAll),
     ackUserIds: m.ackUserIds || [],
   };
 }
@@ -65,7 +75,7 @@ export async function getFormattedChannel(channelId: string, userId: string, rol
       messages: {
         orderBy: { seq: 'desc' },
         take: 1,
-        include: { sender: true, attachments: true, replyTo: { include: { sender: true, attachments: true } }, mentions: { include: { user: true } } },
+        include: MESSAGE_INCLUDE,
       },
     },
   });
@@ -82,19 +92,12 @@ export async function getFormattedChannel(channelId: string, userId: string, rol
     }
   }
 
-  const isOwner = m?.role === 'OWNER';
-  const isMod = m?.role === 'MODERATOR' || isOwner || role === 'ADMIN';
-  const isMuted = await isBanned(channel.id, userId);
+  // Cờ quyền lấy từ đúng chính sách mà server dùng để kiểm tra (không tự tính lại ở đây)
+  const access = await checkChannelAccess(channel.id, userId, role, channel);
+  const isMod = access.canModerate;
+  const isMuted = access.banned;
   const isChannelLocked = channel.chatLocked;
-
-  let canPost = channel.type !== 'ANNOUNCEMENT' || role !== 'STUDENT';
-  if (channel.archived) {
-    canPost = false; // kênh đã lưu trữ: chỉ đọc
-  } else if (isMuted) {
-    canPost = false;
-  } else if (isChannelLocked && !isMod) {
-    canPost = false;
-  }
+  const canPost = access.canPost;
 
   const lastReadSeq = m?.lastReadSeq || 0;
   const [unreadCount, pinnedCount, mentionCount] = await Promise.all([
@@ -136,11 +139,7 @@ export async function getFormattedChannel(channelId: string, userId: string, rol
     canPost,
     isMuted,
     isChannelLocked,
-    canPin: Boolean(
-      isMod ||
-      (channel.type === 'DIRECT' && !!m) ||
-      (channel.type === 'CLASS' && role === 'LECTURER' && !!m)
-    ),
+    canPin: access.canPin,
     canModerate: isMod,
     canMentionAll: isMod,
     canManage: isMod,
@@ -165,50 +164,51 @@ export async function getFormattedChannel(channelId: string, userId: string, rol
 }
 
 /**
- * Kiểm tra tập trung quyền truy cập kênh (RBAC & Membership):
- * - canView: Có quyền đọc danh sách, tin nhắn, tệp, ghim của kênh
- * - canPost: Có quyền gửi tin nhắn, tải tệp lên kênh
- * - canPin: Có quyền ghim/bỏ ghim tin nhắn
- * - canManage: Có quyền quản lý kênh (chủ sở hữu hoặc moderator/admin)
+ * Chính sách quyền tập trung cho một Khoa (REST và Socket đều gọi hàm này):
+ * - DIRECT: chỉ 2 người tham gia mới xem/gửi; ADMIN KHÔNG được bỏ qua (không đọc tin riêng của người khác).
+ * - ANNOUNCEMENT: mọi tài khoản nội bộ xem được; chỉ GV/ADMIN (hoặc quản lý kênh) được đăng.
+ * - CLASS / COMMUNITY: phải là thành viên; ADMIN được xem/quản trị để phục vụ quản lý kênh.
+ * - Quản lý (canManage/canModerate): ADMIN (trừ DM), OWNER/MODERATOR, hoặc GV là thành viên lớp học phần đó.
+ * - Kênh archived: chỉ đọc; bị cấm chat / khoá chat: không gửi.
  */
-export async function checkChannelAccess(channelId: string, userId: string, userRole: string): Promise<{
+export type ChannelAccess = {
   channel: any | null;
   membership: any | null;
   canView: boolean;
   canPost: boolean;
   canPin: boolean;
   canManage: boolean;
-}> {
-  const channel = await prisma.channel.findUnique({
+  /** Thu hồi tin của người khác, ghim... trong phạm vi được giao */
+  canModerate: boolean;
+  /** Đang bị cấm chat trong kênh */
+  banned: boolean;
+};
+
+/** `preloaded`: kênh đã tải sẵn kèm members (tránh truy vấn lại khi gọi từ getFormattedChannel). */
+export async function checkChannelAccess(channelId: string, userId: string, userRole: string, preloaded?: any): Promise<ChannelAccess> {
+  const none = { channel: null, membership: null, canView: false, canPost: false, canPin: false, canManage: false, canModerate: false, banned: false };
+  if (typeof channelId !== 'string' || !channelId) return none;
+  const channel = preloaded ?? await prisma.channel.findUnique({
     where: { id: channelId },
     include: { members: true },
   });
-  if (!channel) {
-    return { channel: null, membership: null, canView: false, canPost: false, canPin: false, canManage: false };
-  }
+  if (!channel) return none;
 
   const membership = channel.members.find((m: any) => m.userId === userId) || null;
-  const isAdmin = userRole === 'ADMIN';
-  const isOwner = membership?.role === 'OWNER';
-  const isMod = membership?.role === 'MODERATOR' || isOwner || isAdmin;
   const isDirect = channel.type === 'DIRECT';
   const isAnnouncement = channel.type === 'ANNOUNCEMENT';
+  const isAdmin = userRole === 'ADMIN' && !isDirect; // ADMIN không có quyền đặc biệt trong DM
+  const isOwnerOrMod = membership?.role === 'OWNER' || membership?.role === 'MODERATOR';
+  const isClassLecturer = channel.type === 'CLASS' && userRole === 'LECTURER' && !!membership;
+  const canModerate = !isDirect && (isAdmin || isOwnerOrMod || isClassLecturer);
 
-  const canView = isAdmin || isAnnouncement || !!membership;
-  let canPost = canView && (isAnnouncement ? userRole !== 'STUDENT' : (isAdmin || !!membership));
+  const canView = isDirect ? !!membership : isAnnouncement ? true : !!membership || isAdmin;
+  let canPost = canView && (isAnnouncement ? userRole !== 'STUDENT' || isOwnerOrMod : !!membership || isAdmin);
   if (channel.archived) canPost = false; // kênh đã lưu trữ: chỉ đọc
-  if (canPost && (await isBanned(channelId, userId))) canPost = false;
-  if (channel.chatLocked && !isMod) canPost = false;
+  if (canPost && channel.chatLocked && !canModerate) canPost = false;
+  const banned = !!membership && (await isBanned(channelId, userId));
+  if (banned) canPost = false;
 
-  const canPin =
-    canView &&
-    (
-      isAdmin ||
-      (isDirect && !!membership) ||
-      isMod ||
-      (channel.type === 'CLASS' && userRole === 'LECTURER' && !!membership)
-    );
-  const canManage = isMod;
-
-  return { channel, membership, canView, canPost, canPin, canManage };
+  const canPin = canView && !channel.archived && (canModerate || (isDirect && !!membership));
+  return { channel, membership, canView, canPost, canPin, canManage: canModerate, canModerate, banned };
 }

@@ -19,28 +19,55 @@ export interface AuthUser {
   avatar?: string | null;
 }
 
-export function signToken(user: { id: string; email: string; role: string; name: string }): string {
+/** Nội dung JWT: chỉ dùng id + tv để xác định phiên; role/khoá luôn đọc lại từ CSDL. */
+export interface TokenPayload extends AuthUser {
+  tv?: number;
+  exp?: number;
+}
+
+export function signToken(user: { id: string; email: string; role: string; name: string; tokenVersion?: number }): string {
   return jwt.sign(
-    { id: user.id, email: user.email, role: user.role, name: user.name },
+    { id: user.id, email: user.email, role: user.role, name: user.name, tv: user.tokenVersion ?? 0 },
     JWT_SECRET,
     { expiresIn: '30d' }
   );
 }
 
-export function verifyToken(token: string): AuthUser | null {
+export function verifyToken(token: string): TokenPayload | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as AuthUser;
+    const p = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as TokenPayload;
+    return typeof p?.id === 'string' ? p : null;
   } catch {
     return null;
   }
 }
 
-export function hashPassword(plain: string): string {
-  return bcrypt.hashSync(plain, 10);
+/**
+ * Xác thực token đầy đủ (dùng chung REST + Socket): chữ ký, hạn dùng, người dùng còn tồn tại,
+ * chưa bị khoá và tokenVersion khớp (chưa bị thu hồi). Trả về thông tin MỚI NHẤT từ CSDL.
+ */
+export type AuthResult = { ok: boolean; user?: AuthUser; exp?: number; status?: 401 | 403; code?: 'UNAUTHORIZED' | 'LOCKED'; error?: string };
+export async function authenticateToken(token: unknown): Promise<AuthResult> {
+  if (typeof token !== 'string' || !token || token.length > 4096) return { ok: false, status: 401, code: 'UNAUTHORIZED', error: 'Chưa đăng nhập' };
+  const payload = verifyToken(token);
+  if (!payload) return { ok: false, status: 401, code: 'UNAUTHORIZED', error: 'Token không hợp lệ hoặc đã hết hạn' };
+  const user = await prisma.user.findUnique({
+    where: { id: payload.id },
+    select: { id: true, email: true, role: true, name: true, avatar: true, locked: true, tokenVersion: true },
+  });
+  if (!user) return { ok: false, status: 401, code: 'UNAUTHORIZED', error: 'Người dùng không tồn tại' };
+  if (user.locked) return { ok: false, status: 403, code: 'LOCKED', error: 'Tài khoản đã bị khoá' };
+  if ((payload.tv ?? 0) !== user.tokenVersion) return { ok: false, status: 401, code: 'UNAUTHORIZED', error: 'Phiên đăng nhập đã bị thu hồi, vui lòng đăng nhập lại' };
+  return { ok: true, user: { id: user.id, email: user.email, role: user.role as AuthUser['role'], name: user.name, avatar: user.avatar }, exp: payload.exp };
 }
 
-export function comparePassword(plain: string, hashed: string): boolean {
-  return bcrypt.compareSync(plain, hashed);
+/** bcrypt bản async: không chặn event loop (đăng nhập / nhập CSV không làm treo realtime của người khác). */
+export function hashPassword(plain: string): Promise<string> {
+  return bcrypt.hash(plain, 10);
+}
+
+export function comparePassword(plain: string, hashed: string): Promise<boolean> {
+  return bcrypt.compare(plain, hashed);
 }
 
 declare global {
@@ -61,19 +88,8 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     return res.status(401).json({ error: 'Chưa đăng nhập', code: 'UNAUTHORIZED' });
   }
 
-  const payload = verifyToken(token);
-  if (!payload) {
-    return res.status(401).json({ error: 'Token không hợp lệ hoặc đã hết hạn', code: 'UNAUTHORIZED' });
-  }
-
-  const user = await prisma.user.findUnique({ where: { id: payload.id } });
-  if (!user) {
-    return res.status(401).json({ error: 'Người dùng không tồn tại', code: 'UNAUTHORIZED' });
-  }
-  if (user.locked) {
-    return res.status(403).json({ error: 'Tài khoản đã bị khoá', code: 'LOCKED' });
-  }
-
-  req.user = { id: user.id, email: user.email, role: user.role as any, name: user.name };
+  const auth = await authenticateToken(token);
+  if (!auth.ok) return res.status(auth.status).json({ error: auth.error, code: auth.code });
+  req.user = auth.user!;
   next();
 }

@@ -42,32 +42,38 @@ enum MessageType {
 }
 
 model User {
-  id          String   @id @default(uuid())
-  email       String   @unique
-  password    String
-  name        String
-  role        Role     @default(STUDENT)
-  avatar      String?
-  studentCode String?
-  locked      Boolean  @default(false)
-  lastSeenAt  DateTime?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String    @id @default(uuid())
+  email        String    @unique
+  password     String
+  name         String
+  nameSearch   String? // tên đã bỏ dấu + chữ thường (tìm kiếm không dấu, tự ghi trong db/prisma.ts)
+  role         Role      @default(STUDENT)
+  avatar       String?
+  studentCode  String?
+  locked       Boolean   @default(false)
+  // Tăng khi khoá / đặt lại mật khẩu / thu hồi phiên -> mọi JWT cũ (REST + Socket) hết hiệu lực
+  tokenVersion Int       @default(0)
+  lastSeenAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   memberships       ChannelMember[]
-  messages          Message[]           @relation("UserMessages")
-  pinnedMessages    Message[]           @relation("PinnedBy")
+  messages          Message[]          @relation("UserMessages")
+  pinnedMessages    Message[]          @relation("PinnedBy")
   attachments       Attachment[]
   mentions          Mention[]
   pushSubscriptions PushSubscription[]
-  bans              ChannelBan[]        @relation("BannedUser")
+  bans              ChannelBan[]       @relation("BannedUser")
   invitesCreated    InviteLink[]
+
+  @@index([studentCode])
 }
 
 model Channel {
   id          String      @id @default(uuid())
   type        ChannelType
   name        String
+  nameSearch  String? // tên kênh đã bỏ dấu (tìm kiếm không dấu)
   description String?
   courseCode  String?
   avatar      String?
@@ -106,26 +112,27 @@ model ChannelMember {
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([channelId, userId])
+  @@index([userId])
 }
 
 model Message {
-  id          String      @id @default(uuid())
-  seq         Int         @default(0) // số thứ tự trong kênh (1,2,3...); prisma.ts tự cấp từ Channel.lastSeq
-  clientId    String      @unique
-  channelId   String
-  senderId    String
-  type        MessageType @default(TEXT)
-  content     String      @default("")
+  id            String      @id @default(uuid())
+  seq           Int         @default(0) // số thứ tự trong kênh (1,2,3...); prisma.ts tự cấp từ Channel.lastSeq
+  clientId      String      @unique
+  channelId     String
+  senderId      String
+  type          MessageType @default(TEXT)
+  content       String      @default("")
   // Bản nội dung đã bỏ dấu + chữ thường, dùng cho tìm kiếm không dấu (không cần extension unaccent)
   contentSearch String?
-  mentionAll  Boolean     @default(false) // tin có @all
-  replyToId   String?
-  pinned      Boolean     @default(false)
-  pinnedAt    DateTime?
-  pinnedById  String?
-  editedAt    DateTime?
-  deletedAt   DateTime?
-  createdAt   DateTime    @default(now())
+  mentionAll    Boolean     @default(false) // tin có @all
+  replyToId     String?
+  pinned        Boolean     @default(false)
+  pinnedAt      DateTime?
+  pinnedById    String?
+  editedAt      DateTime?
+  deletedAt     DateTime?
+  createdAt     DateTime    @default(now())
 
   sender      User         @relation("UserMessages", fields: [senderId], references: [id], onDelete: Cascade)
   pinnedBy    User?        @relation("PinnedBy", fields: [pinnedById], references: [id], onDelete: SetNull)
@@ -136,31 +143,35 @@ model Message {
   mentions    Mention[]
 
   @@unique([channelId, seq])
+  @@index([channelId, pinned]) // danh sách / số tin ghim của kênh
 }
 
 model Attachment {
-  id         String   @id @default(uuid())
-  clientId   String?
-  filename   String
-  mime       String
-  size       Int
-  isImage    Boolean  @default(false)
-  path       String
-  url        String
-  channelId  String
-  uploaderId String
-  messageId  String?
-  createdAt  DateTime @default(now())
+  id             String   @id @default(uuid())
+  clientId       String?
+  filename       String
+  filenameSearch String? // tên tệp đã bỏ dấu (tìm kiếm không dấu)
+  mime           String
+  size           Int
+  isImage        Boolean  @default(false)
+  path           String
+  url            String
+  channelId      String
+  uploaderId     String
+  messageId      String?
+  createdAt      DateTime @default(now())
 
   channel  Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
   uploader User     @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
   message  Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
 
   @@unique([uploaderId, clientId])
+  @@index([channelId, createdAt])
+  @@index([messageId])
 }
 
 model Mention {
-  id        String   @id @default(uuid())
+  id        String @id @default(uuid())
   messageId String
   userId    String
 
@@ -168,6 +179,7 @@ model Mention {
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([messageId, userId])
+  @@index([userId])
 }
 
 model PushSubscription {
@@ -179,6 +191,8 @@ model PushSubscription {
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 /// Cấm chat thành viên trong kênh. until = NULL: cấm vô thời hạn

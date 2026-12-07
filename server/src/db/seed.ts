@@ -1,4 +1,4 @@
-import { prisma } from './prisma';
+import { createMessage, prisma } from './prisma';
 import bcrypt from 'bcryptjs';
 
 
@@ -176,7 +176,7 @@ async function main() {
   console.log('✅ Đã tạo các kênh mẫu: Thông báo khoa, 2 Lớp học phần (CT299, CT177), Chat riêng 1-1');
 
   // --- TIN NHẮN TRONG KÊNH THÔNG BÁO CHUNG ---
-  await prisma.message.create({
+  await createMessage({
     data: {
       clientId: 'seed-tb-1',
       channelId: chThongBao.id,
@@ -188,7 +188,7 @@ async function main() {
     },
   });
 
-  await prisma.message.create({
+  await createMessage({
     data: {
       clientId: 'seed-tb-2',
       channelId: chThongBao.id,
@@ -198,7 +198,7 @@ async function main() {
   });
 
   // --- TIN NHẮN TRONG LỚP PHÁT TRIỂN ỨNG DỤNG WEB (CT299) ---
-  const msgWeb1 = await prisma.message.create({
+  const msgWeb1 = await createMessage({
     data: {
       clientId: 'seed-web-1',
       channelId: chWeb.id,
@@ -239,7 +239,7 @@ async function main() {
     },
   });
 
-  await prisma.message.create({
+  await createMessage({
     data: {
       clientId: 'seed-web-2',
       channelId: chWeb.id,
@@ -249,7 +249,7 @@ async function main() {
     },
   });
 
-  const msgWeb3 = await prisma.message.create({
+  const msgWeb3 = await createMessage({
     data: {
       clientId: 'seed-web-3',
       channelId: chWeb.id,
@@ -267,7 +267,7 @@ async function main() {
   });
 
   // --- TIN NHẮN TRONG HỘI THOẠI 1-1 ---
-  await prisma.message.create({
+  await createMessage({
     data: {
       clientId: 'seed-direct-1',
       channelId: chDirect.id,
@@ -276,7 +276,7 @@ async function main() {
     },
   });
 
-  await prisma.message.create({
+  await createMessage({
     data: {
       clientId: 'seed-direct-2',
       channelId: chDirect.id,
@@ -284,6 +284,16 @@ async function main() {
       content: 'Các bạn cài sẵn Node.js v20+ và PostgreSQL ở nhà để vào phòng lab thực hành ngay nhé em.',
     },
   });
+
+  // Dữ liệu mẫu dùng lastReadSeq: 100 nghĩa là "đã đọc hết": đưa về đúng seq thật của kênh
+  // (con trỏ đã đọc / đã nhận không bao giờ được vượt Channel.lastSeq), và gắn id tin tương ứng.
+  await prisma.$executeRaw`
+    UPDATE "ChannelMember" cm
+    SET "lastReadSeq" = LEAST(cm."lastReadSeq", c."lastSeq"),
+        "lastDeliveredSeq" = LEAST(GREATEST(cm."lastDeliveredSeq", LEAST(cm."lastReadSeq", c."lastSeq")), c."lastSeq"),
+        "lastReadMessageId" = (SELECT m.id FROM "Message" m WHERE m."channelId" = c.id AND m.seq = LEAST(cm."lastReadSeq", c."lastSeq"))
+    FROM "Channel" c
+    WHERE c.id = cm."channelId"`;
 
   console.log('✅ Nạp dữ liệu mẫu hoàn tất 100%!');
 }

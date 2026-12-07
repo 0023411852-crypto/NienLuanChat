@@ -29,22 +29,32 @@ export async function nextSeq(tx: Tx, channelId: string): Promise<number> {
   return rows[0].lastSeq;
 }
 
+/** Sinh hook create/update/upsert ghi cột `target` = removeAccents(`source`). */
+function searchable(source: string, target: string) {
+  const fill = (data: any) => {
+    if (data && typeof data[source] === 'string') data[target] = removeAccents(data[source]);
+  };
+  return {
+    async create({ args, query }: any) { fill(args.data); return query(args); },
+    async update({ args, query }: any) { fill(args.data); return query(args); },
+    async upsert({ args, query }: any) { fill(args.create); fill(args.update); return query(args); },
+  };
+}
+
 /**
- * - Tự ghi contentSearch = removeAccents(content) mỗi khi tạo/sửa tin.
- * - Tạo tin mà chưa có seq: cấp seq và tạo tin trong CÙNG MỘT transaction.
- *   (Code nằm sẵn trong transaction khác thì tự gọi nextSeq(tx, ...) rồi truyền seq vào.)
+ * Extension CHỈ chuẩn hoá dữ liệu, không mở transaction ẩn:
+ * - Tự ghi contentSearch = removeAccents(content) mỗi khi tạo/sửa tin (dùng query(args) để giữ ngữ cảnh transaction).
+ * - Bắt buộc tạo tin với seq đã cấp sẵn: dùng createMessage()/nextSeq() trong transaction.
+ *   Thiếu seq -> báo lỗi ngay, tránh lặng lẽ cấp seq ngoài transaction.
  */
 export const prisma = base.$extends({
   query: {
     message: {
-      async create({ args }) {
-        const data = args.data as { channelId?: string; seq?: number; content?: string; contentSearch?: string };
+      async create({ args, query }) {
+        const data = args.data as { seq?: number; content?: string; contentSearch?: string };
+        if (!data.seq) throw new Error('Message.create cần seq: hãy dùng createMessage() hoặc nextSeq(tx, channelId) trong transaction');
         if (typeof data.content === 'string') data.contentSearch = removeAccents(data.content);
-        if (data.seq || !data.channelId) return base.message.create(args as any);
-        return base.$transaction(async (tx) => {
-          data.seq = await nextSeq(tx, data.channelId!);
-          return tx.message.create(args as any);
-        });
+        return query(args);
       },
       async update({ args, query }) {
         const data = args.data as { content?: unknown; contentSearch?: string };
@@ -52,7 +62,25 @@ export const prisma = base.$extends({
         return query(args);
       },
     },
+    // Cột tìm kiếm không dấu cho tên người dùng / kênh / tệp: luôn ghi kèm khi tạo hoặc đổi tên
+    user: searchable('name', 'nameSearch'),
+    channel: searchable('name', 'nameSearch'),
+    attachment: searchable('filename', 'filenameSearch'),
   },
 });
+
+export type ExtendedPrisma = typeof prisma;
+export type TxClient = Parameters<Parameters<ExtendedPrisma['$transaction']>[0]>[0];
+
+/**
+ * Tạo một tin (thường là tin hệ thống / dữ liệu mẫu) trong transaction riêng:
+ * cấp seq và tạo tin cùng commit hoặc cùng rollback.
+ */
+export async function createMessage<A extends { data: { channelId: string; [k: string]: unknown }; include?: any }>(args: A) {
+  return prisma.$transaction(async (tx) => {
+    const seq = await nextSeq(tx, args.data.channelId);
+    return tx.message.create({ ...(args as any), data: { ...args.data, seq } }) as any;
+  });
+}
 
 export * from '../generated/client';
