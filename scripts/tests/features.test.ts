@@ -515,7 +515,8 @@ async function login(email: string, password = 'SinhVien@123') {
     assert(delUserAvatar.ok && delUserAvatar.data.user.avatar === null, '84. Xoá ảnh đại diện người dùng trở về chữ cái đầu mặc định');
 
     // Từ chối tải file đính kèm khi không có file
-    const uploadEmpty = await request(`/api/channels/${testChannel.id}/uploads`, {
+    const postable = channels.find((c: any) => c.canPost) || testChannel;
+    const uploadEmpty = await request(`/api/channels/${postable.id}/uploads`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${sv1.token}` },
     });

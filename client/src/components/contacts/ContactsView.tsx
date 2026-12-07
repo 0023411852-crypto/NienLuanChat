@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { useChat } from '../../state/ChatContext';
 import { roleLabel } from '../../lib/format';
+import { unaccent } from '../../lib/text';
 import type { FriendUser } from '../../types';
 import Avatar from '../profile/Avatar';
 import { SearchIcon, ShieldIcon, UsersIcon, XIcon } from '../common/Icons';
@@ -27,14 +28,14 @@ export default function ContactsView({ onOpenDirect }: XemDanhBaProps) {
       base = friends.filter((f) => f.role === 'ADMIN');
     }
 
-    const q = keyword.trim().toLowerCase();
+    const q = unaccent(keyword.trim());
     if (!q) return base;
 
     return base.filter(
       (f) =>
-        f.name.toLowerCase().includes(q) ||
-        f.email.toLowerCase().includes(q) ||
-        (f.studentCode && f.studentCode.toLowerCase().includes(q)),
+        unaccent(f.name).includes(q) ||
+        unaccent(f.email).includes(q) ||
+        (f.studentCode && unaccent(f.studentCode).includes(q)),
     );
   }, [friends, keyword, roleFilter]);
 

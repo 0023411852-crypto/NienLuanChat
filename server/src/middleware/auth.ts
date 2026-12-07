@@ -82,7 +82,10 @@ export type AuthenticatedRequest = Request;
 
 export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
-  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : (req.cookies?.token as string);
+  let token: string | undefined = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
+  // Thẻ <img>, link tải tệp, xem PDF không gửi được header Authorization -> chỉ riêng GET /api/files/* được dùng cookie.
+  // Không dùng cookie cho các request ghi dữ liệu nên không mở thêm rủi ro CSRF.
+  if (!token && req.method === 'GET' && req.path.startsWith('/api/files/')) token = readCookie(req.headers.cookie, FILE_COOKIE);
 
   if (!token) {
     return res.status(401).json({ error: 'Chưa đăng nhập', code: 'UNAUTHORIZED' });
@@ -92,4 +95,26 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
   if (!auth.ok) return res.status(auth.status).json({ error: auth.error, code: auth.code });
   req.user = auth.user!;
   next();
+}
+
+const FILE_COOKIE = 'kc_file';
+
+function readCookie(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) {
+      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return undefined; }
+    }
+  }
+  return undefined;
+}
+
+/** Cấp cookie httpOnly (phạm vi /api/files) để trình duyệt tự gửi khi tải ảnh / tệp đính kèm. */
+export function setFileCookie(req: Request, res: Response, token: string) {
+  res.cookie(FILE_COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/api/files', maxAge: 30 * 24 * 3600 * 1000 });
+}
+
+export function clearFileCookie(res: Response) {
+  res.clearCookie(FILE_COOKIE, { path: '/api/files' });
 }

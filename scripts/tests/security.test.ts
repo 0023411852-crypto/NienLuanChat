@@ -68,7 +68,8 @@ async function run() {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${gvMai.token}` },
     body: JSON.stringify({ pinned: true }),
   });
-  assert(gvMaiPinRes.status === 403, `GV Mai không thuộc lớp phải bị 403 khi ghim tin, nhận ${gvMaiPinRes.status}`);
+  // 404 cũng chấp nhận: server không lộ sự tồn tại của tin trong kênh người dùng không thuộc về
+  assert(gvMaiPinRes.status === 403 || gvMaiPinRes.status === 404, `GV Mai không thuộc lớp phải bị 403/404 khi ghim tin, nhận ${gvMaiPinRes.status}`);
   console.log('  ✅ [PASS 1/6] 1. Chặn giảng viên ngoài lớp ghim tin nhắn lớp (403)');
 
   console.log('\n--- KHỐI BẢO MẬT 2: Phục vụ tệp đính kèm & Chống Stored XSS ---');

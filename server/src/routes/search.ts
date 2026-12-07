@@ -71,7 +71,12 @@ router.get('/api/search', requireAuth, rateLimit('search', 60, 60_000), async (r
 // Tìm kiếm tin nhắn
 router.get('/api/search/messages', requireAuth, rateLimit('search', 60, 60_000), async (req: AuthenticatedRequest, res) => {
   const q = (req.query.q as string || '').trim();
-  if (!q) return res.json({ results: [], total: 0 });
+  const channelId = typeof req.query.channelId === 'string' && req.query.channelId ? req.query.channelId : null;
+  const senderId = typeof req.query.senderId === 'string' && req.query.senderId ? req.query.senderId : null;
+  const hasFile = req.query.hasFile === '1' || req.query.hasFile === 'true';
+  const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 30, 1), 50);
+  // Cần ít nhất một điều kiện (từ khoá, người gửi hoặc có tệp)
+  if (!q && !senderId && !hasFile) return res.json({ results: [], total: 0 });
 
   const userId = req.user!.id;
   const myMemberships = await prisma.channelMember.findMany({
@@ -83,23 +88,29 @@ router.get('/api/search/messages', requireAuth, rateLimit('search', 60, 60_000),
   const notCleared = { OR: [{ channelId: { notIn: chIds } }, ...myMemberships.map((m) => ({ channelId: m.channelId, seq: { gt: m.clearedSeq } }))] };
 
   const where: any = {
-    ...(await containsFilter('Message', 'content', q)),
+    ...(q ? await containsFilter('Message', 'content', q) : {}),
     deletedAt: null,
   };
-  where.channelId = { in: chIds }; // kể cả ADMIN: không tìm trong DM / kênh mình không tham gia
+  // Kể cả ADMIN: không tìm trong DM / kênh mình không tham gia; channelId chỉ thu hẹp trong các kênh được phép
+  where.channelId = channelId ? { in: chIds.filter((id) => id === channelId) } : { in: chIds };
   where.AND = [notCleared];
+  if (senderId) where.senderId = senderId;
+  if (hasFile) where.attachments = { some: {} };
 
   const messages = await prisma.message.findMany({
     where,
-    take: 30,
+    take: limit,
     orderBy: { createdAt: 'desc' },
-    include: MESSAGE_INCLUDE,
+    include: { ...MESSAGE_INCLUDE, channel: { select: { id: true, name: true, type: true, courseCode: true } } },
   });
 
   res.json({
-    results: messages.map((m) => ({
+    // Dạng phẳng (message + channel) cho giao diện; giữ thêm message/highlights cho tương thích
+    results: messages.map((m: any) => ({
+      ...formatMessage(m),
+      channel: m.channel,
       message: formatMessage(m),
-      highlights: [q],
+      highlights: q ? [q] : [],
     })),
     total: messages.length,
   });

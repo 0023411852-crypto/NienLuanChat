@@ -8,7 +8,7 @@ import { ALLOW_PUBLIC_REGISTER, REGISTER_EMAIL_DOMAIN, isValidEmail, normalizeEm
 import { revokeSessions } from '../services/sessions';
 import { rateLimit, checkLoginRateLimit, clearFailedLogin, recordFailedLogin } from '../lib/rateLimit';
 import { avatarUpload, checkAvatarMagicBytes } from '../lib/uploads';
-import { AuthenticatedRequest, comparePassword, hashPassword, requireAuth, signToken } from '../middleware/auth';
+import { AuthenticatedRequest, clearFileCookie, comparePassword, hashPassword, requireAuth, setFileCookie, signToken } from '../middleware/auth';
 
 const router = Router();
 
@@ -42,6 +42,7 @@ router.post('/api/auth/login', rateLimit('login', 30, 60_000), async (req, res) 
   clearFailedLogin(rateLimitKey);
 
   const token = signToken(user);
+  setFileCookie(req, res, token);
   res.json({
     token,
     user: {
@@ -61,16 +62,20 @@ router.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res) =
     select: { id: true, email: true, name: true, role: true, avatar: true, studentCode: true, locked: true },
   });
   if (!user || user.locked) return res.status(401).json({ error: 'Tài khoản không hợp lệ hoặc đã bị khoá' });
+  const bearer = req.headers.authorization;
+  if (bearer?.startsWith('Bearer ')) setFileCookie(req, res, bearer.slice(7)); // phiên cũ chưa có cookie tải tệp
   res.json({ user });
 });
 
 // Đăng xuất phía máy này: client xoá token. Muốn thu hồi phiên ở MỌI thiết bị dùng /api/auth/logout-all.
 router.post('/api/auth/logout', (_req, res) => {
+  clearFileCookie(res);
   res.json({ ok: true });
 });
 
 router.post('/api/auth/logout-all', requireAuth, async (req: AuthenticatedRequest, res) => {
   await revokeSessions(req.user!.id, 'Bạn đã đăng xuất khỏi mọi thiết bị');
+  clearFileCookie(res);
   res.json({ ok: true });
 });
 
@@ -112,6 +117,7 @@ router.post('/api/auth/register', rateLimit('register', 5, 10 * 60_000), async (
   }
 
   const token = signToken(user);
+  setFileCookie(req, res, token);
   res.json({
     token,
     user: { id: user.id, email: user.email, name: user.name, role: user.role, avatar: user.avatar, studentCode: user.studentCode },

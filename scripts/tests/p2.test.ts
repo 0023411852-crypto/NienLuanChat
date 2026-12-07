@@ -131,6 +131,8 @@ async function run() {
   assert(!(hit.data.messages as any[]).some((x) => x.id === m.message.id), 'Tin đã sửa không còn khớp từ cũ');
   const pct = await request(`/api/search?q=${encodeURIComponent('%')}`, { token: sv1.token });
   assert.equal(pct.status, 200, 'Ký tự % được thoát, không lỗi');
+  assert((pct.data.results || pct.data.messages || []).every((x: any) => String((x.message ?? x).content).includes('%')),
+    'q=% chỉ được khớp tin chứa chữ "%", không phải ký tự đại diện');
   pass('Tìm tin không dấu; tin sửa cập nhật chỉ mục; % được thoát');
 
   const fd = new FormData();
@@ -147,6 +149,34 @@ async function run() {
   assert.equal(adminUsers.status, 200);
   assert(!JSON.stringify(adminUsers.data).includes('$2'), 'Danh sách người dùng của admin không chứa hash bcrypt');
   pass('API quản trị không lộ hash mật khẩu');
+
+  // ---------------------------------------------------------------- Giao diện: định dạng tìm kiếm & tải tệp bằng cookie
+  console.log('\n--- Giao diện: tìm kiếm & tệp đính kèm ---');
+  const sm = await request(`/api/search/messages?q=${encodeURIComponent('lich su')}&channelId=${ct299.id}&limit=5`, { token: sv1.token });
+  assert.equal(sm.status, 200);
+  assert(sm.data.results.length > 0, 'Phải tìm thấy tin "lịch sử"');
+  for (const r of sm.data.results) {
+    assert(r.id && r.channel?.id === ct299.id && r.sender?.id && Array.isArray(r.attachments), `Kết quả phải ở dạng phẳng có channel/sender/attachments (giao diện cần): ${JSON.stringify(Object.keys(r))}`);
+  }
+  assert(sm.data.results.length <= 5, 'limit được áp dụng');
+  const onlyFiles = await request(`/api/search/messages?hasFile=1&channelId=${ct299.id}`, { token: sv1.token });
+  assert(onlyFiles.data.results.length > 0 && onlyFiles.data.results.every((r: any) => r.attachments.length > 0), 'hasFile=1 chỉ trả tin có tệp (không cần từ khoá)');
+  const otherCh = await request(`/api/search/messages?q=lich&channelId=${uuid()}`, { token: sv1.token });
+  assert.equal(otherCh.data.results.length, 0, 'channelId ngoài quyền không trả kết quả');
+  pass('/api/search/messages: dạng phẳng cho giao diện, hỗ trợ channelId / hasFile / limit');
+
+  const loginRes = await fetch(`${SERVER_URL}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'sv01@khoachat.edu.vn', password: 'SinhVien@123' }) });
+  const setCookie = loginRes.headers.get('set-cookie') || '';
+  assert(/kc_file=/.test(setCookie) && /HttpOnly/i.test(setCookie), `Đăng nhập phải cấp cookie httpOnly cho tải tệp: ${setCookie}`);
+  const cookie = setCookie.split(';')[0];
+  const attId = up.data.attachment.id;
+  const viaCookie = await fetch(`${SERVER_URL}/api/files/${attId}`, { headers: { Cookie: cookie } });
+  assert.equal(viaCookie.status, 200, 'Thẻ <img>/link tải tệp (chỉ có cookie) phải tải được');
+  const meViaCookie = await fetch(`${SERVER_URL}/api/auth/me`, { headers: { Cookie: cookie } });
+  assert.equal(meViaCookie.status, 401, 'Cookie KHÔNG được dùng cho API khác (tránh CSRF)');
+  const noAuth = await fetch(`${SERVER_URL}/api/files/${attId}`);
+  assert.equal(noAuth.status, 401);
+  pass('Tải tệp bằng cookie httpOnly chỉ áp dụng cho GET /api/files; API khác vẫn cần Bearer');
 
   s1.disconnect();
   console.log(`\n🎉 P2: ${passed}/${passed} PASS`);

@@ -42,12 +42,14 @@ const SEARCH_COLUMN: Record<SearchTable, Record<string, string>> = {
 
 /**
  * Điều kiện Prisma "cột chứa q" (không dấu, không phân biệt hoa thường): so LIKE trên cột đã chuẩn hoá
- * ngay trong CSDL (Prisma tự thoát % _ \). Không còn tải cả bảng vào Node để lọc.
+ * ngay trong CSDL (có tự thoát % _ \). Không còn tải cả bảng vào Node để lọc.
  */
 export async function containsFilter(table: SearchTable, column: string, q: string): Promise<any> {
   const keyword = removeAccents(q.trim());
   if (!keyword) return {};
   const col = SEARCH_COLUMN[table]?.[column];
   if (!col) throw new Error(`Không hỗ trợ tìm không dấu trên ${table}.${column}`);
-  return { [col]: { contains: keyword } };
+  // Prisma `contains` KHÔNG tự thoát ký tự đại diện LIKE: phải thoát \ % _ để "%" chỉ khớp chữ "%".
+  const escaped = keyword.replace(/[\\%_]/g, '\\$&');
+  return { [col]: { contains: escaped } };
 }
