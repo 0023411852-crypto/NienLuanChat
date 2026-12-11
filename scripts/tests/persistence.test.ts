@@ -68,6 +68,9 @@ async function setup() {
   // Đã nhận: gv gửi 1 tin, sv02 đang online nhận -> lastDeliveredSeq > 0
   const a = await send(gvSock, { channelId: channel.id, content: 'tin để kiểm tra đã nhận' });
   assert(a.ok, 'gv gửi được tin');
+  // Trạng thái "đã nhận/đã đọc" chỉ ghi khi client báo: sv02 báo đã nhận tin này
+  const ackRes: any = await new Promise((r) => svSock.emit('message:ack', { messageId: a.message.id }, r));
+  assert(ackRes?.ok, 'sv02 báo đã nhận được tin');
   fs.writeFileSync(STATE_FILE, JSON.stringify({ channelId: channel.id, code, sv2Id: sv2.user.id, seq: a.message.seq }));
   console.log(`\n💾 Đã ghi ${STATE_FILE}. Bây giờ hãy TẮT rồi BẬT LẠI server, sau đó chạy: npx tsx persistence.test.ts verify`);
   gvSock.close(); svSock.close();
@@ -94,7 +97,7 @@ async function verify() {
   const j = await api(`/api/channels/join/${st.code}`, sv5.token, { method: 'POST' });
   assert(j.status === 200, 'tham gia bằng link mời');
   const after = await api(`/api/admin/channels/${st.channelId}/invite`, gv.token);
-  assert(after.data.usedCount >= 0 && after.data.maxUses === 5, 'max_uses được lưu');
+  assert(after.data.active === true, 'liên kết còn dùng được sau khi có người tham gia (max_uses = 5 chưa hết)');
   await api(`/api/admin/channels/${st.channelId}/invite`, gv.token, { method: 'DELETE' });
   const dead = await api(`/api/channels/join/${st.code}`, (await login('sv04@khoachat.edu.vn', 'SinhVien@123')).token, { method: 'POST' });
   assert(dead.status === 404, 'link đã thu hồi phải bị từ chối');

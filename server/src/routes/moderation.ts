@@ -2,10 +2,10 @@
 import { Router } from 'express';
 import crypto from 'crypto';
 import { io } from '../core/context';
-import { prisma } from '../db/prisma';
+import { createMessage, prisma } from '../db/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
-import { formatMessage } from '../services/channels';
-import { isBanned, setBan, isChatLocked, setChatLocked } from '../services/moderation';
+import { formatMessage, MESSAGE_INCLUDE } from '../services/channels';
+import { banUser, isBanned, unbanUser } from '../state/moderation';
 
 const router = Router();
 
@@ -30,14 +30,21 @@ router.post('/api/channels/:id/mute/:userId', requireAuth, async (req: Authentic
     return res.status(400).json({ error: 'Không thể cấm chat chủ kênh hoặc quản trị viên' });
   }
 
+  // Lưu lệnh cấm vào bảng channel_bans (tuỳ chọn: minutes = thời hạn cấm, reason = lý do)
   const currentlyMuted = await isBanned(channel.id, req.params.userId);
-  await setBan(channel.id, req.params.userId, !currentlyMuted, typeof req.body?.reason === 'string' ? req.body.reason : undefined);
+  if (currentlyMuted) {
+    await unbanUser(channel.id, req.params.userId);
+  } else {
+    const minutes = Number(req.body?.minutes);
+    const until = Number.isFinite(minutes) && minutes > 0 ? new Date(Date.now() + minutes * 60_000) : null;
+    await banUser(channel.id, req.params.userId, until, typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 500) : null);
+  }
 
   const sysContent = currentlyMuted
     ? `${req.user!.name} đã mở cấm chat cho ${targetMember.user.name}`
     : `${req.user!.name} đã cấm chat thành viên ${targetMember.user.name}`;
 
-  const sysMsg = await prisma.message.create({
+  const sysMsg = await createMessage({
     data: {
       clientId: crypto.randomUUID(),
       channelId: channel.id,
@@ -45,7 +52,7 @@ router.post('/api/channels/:id/mute/:userId', requireAuth, async (req: Authentic
       type: 'SYSTEM',
       content: `📢 [Hệ thống] ${sysContent}`,
     },
-    include: { sender: true, attachments: true, replyTo: true, mentions: true },
+    include: MESSAGE_INCLUDE,
   });
 
   io.to(`channel:${channel.id}`).emit('message:new', { ...formatMessage(sysMsg), ackUserIds: [req.user!.id] });
@@ -69,14 +76,14 @@ router.post('/api/channels/:id/lock-chat', requireAuth, async (req: Authenticate
     return res.status(403).json({ error: 'Bạn không có quyền khoá/mở chat kênh này' });
   }
 
-  const currentlyLocked = await isChatLocked(channel.id);
-  await setChatLocked(channel.id, !currentlyLocked);
+  const currentlyLocked = channel.chatLocked;
+  await prisma.channel.update({ where: { id: channel.id }, data: { chatLocked: !currentlyLocked } });
 
   const sysContent = currentlyLocked
     ? `${req.user!.name} đã mở lại chat nhóm cho tất cả thành viên`
     : `${req.user!.name} đã bật chế độ cấm chat nhóm (chỉ quản lý mới được gửi tin)`;
 
-  const sysMsg = await prisma.message.create({
+  const sysMsg = await createMessage({
     data: {
       clientId: crypto.randomUUID(),
       channelId: channel.id,
@@ -84,7 +91,7 @@ router.post('/api/channels/:id/lock-chat', requireAuth, async (req: Authenticate
       type: 'SYSTEM',
       content: `🔒 [Hệ thống] ${sysContent}`,
     },
-    include: { sender: true, attachments: true, replyTo: true, mentions: true },
+    include: MESSAGE_INCLUDE,
   });
 
   io.to(`channel:${channel.id}`).emit('message:new', { ...formatMessage(sysMsg), ackUserIds: [req.user!.id] });

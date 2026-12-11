@@ -169,3 +169,23 @@ export function checkMagicBytes(filePath: string, ext: string): boolean {
     return false;
   }
 }
+
+/**
+ * MIME do SERVER quyết định theo đuôi tệp (đã qua allowlist + magic bytes), không dùng MIME client gửi lên.
+ * Tệp không có trong bảng -> application/octet-stream (luôn tải xuống, không hiển thị inline).
+ */
+const MIME_BY_EXT: Record<string, string> = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp',
+  '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.md': 'text/plain; charset=utf-8',
+  '.doc': 'application/msword', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.ppt': 'application/vnd.ms-powerpoint', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.rtf': 'application/rtf', '.zip': 'application/zip', '.rar': 'application/vnd.rar', '.7z': 'application/x-7z-compressed',
+  '.tar': 'application/x-tar', '.gz': 'application/gzip',
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska',
+};
+export const mimeForExt = (ext: string) => MIME_BY_EXT[ext.toLowerCase()] || 'application/octet-stream';
+
+/** Chỉ các loại này mới được hiển thị inline (ảnh, PDF, âm thanh/video); còn lại luôn tải xuống. */
+export const isInlineSafe = (mime: string) =>
+  /^image\/(jpeg|png|gif|webp|bmp)$/.test(mime) || mime === 'application/pdf' || /^(audio|video)\//.test(mime);

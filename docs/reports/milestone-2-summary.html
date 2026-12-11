@@ -54,21 +54,21 @@
 
   <div class="cols">
     <div>
-      <h2>2. Chưa làm được / còn hạn chế</h2>
+      <h2>2. Hướng phát triển khi có thể</h2>
       <ul>
-        <li><strong>Web Push</strong> mới kiểm thử bằng máy chủ push giả; chưa thử trên trình duyệt thật nhiều thiết bị, và chỉ chạy trên <code>localhost</code> hoặc HTTPS.</li>
-        <li><strong>Chưa triển khai</strong> lên máy chủ thật; mới chạy cục bộ (Docker PostgreSQL + npm).</li>
-        <li><strong>Chưa mở rộng ngang:</strong> tệp lưu trên đĩa cục bộ; trạng thái cấm chat, đã nhận, liên kết mời, giới hạn tần suất lưu trong bộ nhớ / file JSON.</li>
-        <li>Chưa quét virus tệp tải lên; chưa có “đã xem” từng tin; chưa xem trước PDF trong ứng dụng.</li>
-        <li>Chưa kiểm thử giao diện tự động (mới kiểm thử API và realtime).</li>
-        <li><strong>Test chức năng mất mạng chưa hoàn thiện:</strong> mới thử bằng tay (giả lập Offline) và test tự động phần tải bù / chống trùng ở API; chưa kiểm thử đầy đủ các tình huống offline lâu, tải lại trang, nhiều thiết bị.</li>
+        <li><strong>Web Push thật</strong> (không bắt buộc): trình duyệt coi <code>localhost</code> an toàn như HTTPS nên có thể thử trên Chrome/Edge cùng máy bằng VAPID key thật; thử trên điện thoại qua đường dẫn HTTPS tạm của Cloudflare Tunnel.</li>
+        <li><strong>Triển khai lên server thật:</strong> đề không yêu cầu; demo chạy cục bộ bằng Docker.</li>
+        <li><strong>Mở rộng ngang</strong> (Redis adapter, lưu tệp lên cloud): vượt phạm vi niên luận.</li>
+        <li><strong>Tệp tải lên:</strong> không quét virus; thay vào đó đã kiểm tra loại tệp theo nội dung thật (magic bytes), giới hạn dung lượng 20&nbsp;MB và đổi tên tệp ngẫu nhiên khi lưu.</li>
+        <li><strong>Xem trước PDF:</strong> trình duyệt tự mở khi server trả <code>Content-Type: application/pdf</code>.</li>
+        <li><strong>Kiểm thử giao diện tự động:</strong> không bắt buộc; dùng bảng 15 dòng kiểm thử thủ công của mốc 3.</li>
       </ul>
     </div>
     <div>
       <h2>3. Đang vướng ở đâu</h2>
       <ul>
         <li><strong>Đổi <code>seq</code> sang theo từng kênh</strong> (theo góp ý của thầy) phải chuyển dữ liệu cũ và sửa luồng tải bù; đã xử lý bằng migration và con trỏ theo kênh, nhưng cần theo dõi thêm khi dữ liệu lớn.</li>
-        <li><strong>Tìm kiếm không dấu</strong> phụ thuộc extension <code>unaccent</code>; nếu DB không bật được sẽ tự lùi về tìm có dấu.</li>
+        <li><strong>Đã sửa theo góp ý:</strong> trạng thái tin 3 bước (Đang gửi / Đã gửi khi có <code>seq</code> / Lỗi + "Gửi lại"); cấm chat, khoá chat, đã nhận, liên kết mời lưu trong PostgreSQL; tìm không dấu bằng cột <code>contentSearch</code>, không cần <code>unaccent</code>.</li>
         <li><strong>Kiểm thử Web Push thật</strong> cần HTTPS và nhiều trình duyệt; chưa có môi trường thử.</li>
         <li><em>(Nhóm bổ sung khó khăn thực tế của mình tại đây.)</em></li>
       </ul>

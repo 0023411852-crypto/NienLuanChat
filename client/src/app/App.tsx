@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { outbox } from '../lib/outbox';
 import { api, ApiError, tokenStore } from '../lib/api';
 import { disablePush, registerSW } from '../lib/notify';
 import type { User } from '../types';
@@ -25,11 +26,14 @@ export default function App() {
 
   /** Người dùng bấm đăng xuất: huỷ đăng ký push trên trình duyệt này + xoá cookie */
   const logout = useCallback(async () => {
+    // Còn tin chưa gửi: cảnh báo. Tin vẫn giữ trong IndexedDB của tài khoản này (không bị gửi dưới tài khoản khác)
+    const pending = me ? (await outbox.list(me.id).catch(() => [])).length : 0;
+    if (pending && !window.confirm(`Còn ${pending} tin chưa gửi được. Tin vẫn được giữ trên máy này và sẽ tự gửi khi bạn đăng nhập lại. Vẫn đăng xuất?`)) return;
     await disablePush();
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     clearSession();
     if (location.hash) history.replaceState(null, '', location.pathname);
-  }, [clearSession]);
+  }, [clearSession, me]);
 
   useEffect(() => {
     registerSW();

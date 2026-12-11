@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../../lib/api';
 import type { User } from '../../types';
 
@@ -16,6 +16,11 @@ export default function LoginPage({ onLogin }: { onLogin: (token: string, user: 
   const [studentCode, setStudentCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // Đăng ký công khai do server cấu hình (mặc định tắt)
+  const [allowRegister, setAllowRegister] = useState(false);
+  useEffect(() => {
+    api<{ allowRegister: boolean }>('/api/auth/config').then((c) => setAllowRegister(!!c.allowRegister)).catch(() => setAllowRegister(false));
+  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -100,12 +105,16 @@ export default function LoginPage({ onLogin }: { onLogin: (token: string, user: 
             </button>
           </form>
 
+          {!allowRegister && mode === 'login' ? (
+            <p className="mt-4 text-center text-sm text-slate-500">Chưa có tài khoản? Liên hệ quản trị viên Khoa để được cấp.</p>
+          ) : (
           <p className="mt-4 text-center text-sm text-slate-500">
             {mode === 'login' ? 'Chưa có tài khoản? ' : 'Đã có tài khoản? '}
             <button className="font-semibold text-indigo-600 hover:underline" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(null); }}>
               {mode === 'login' ? 'Đăng ký' : 'Đăng nhập'}
             </button>
           </p>
+          )}
 
           {mode === 'login' && (
             <div className="mt-6 border-t border-slate-100 pt-5">

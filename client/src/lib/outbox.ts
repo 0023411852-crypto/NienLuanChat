@@ -46,4 +46,8 @@ export const cache = {
   async loadMessages(userId: string, channelId: string): Promise<Message[] | undefined> {
     return (await db()).get('cache', `${userId}:msgs:${channelId}`);
   },
+  /** Bị xoá khỏi kênh: xoá bản sao offline của kênh đó trên máy này. */
+  async removeChannel(userId: string, channelId: string) {
+    await (await db()).delete('cache', `${userId}:msgs:${channelId}`);
+  },
 };

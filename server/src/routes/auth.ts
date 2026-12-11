@@ -1,26 +1,29 @@
 /** Đăng ký / đăng nhập / đăng xuất / ảnh đại diện người dùng */
 import { Router } from 'express';
-import { randomUUID } from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { io } from '../core/context';
 import { prisma } from '../db/prisma';
-import { checkLoginRateLimit, clearFailedLogin, recordFailedLogin } from '../lib/rateLimit';
+import { ALLOW_PUBLIC_REGISTER, REGISTER_EMAIL_DOMAIN, isValidEmail, normalizeEmail } from '../config';
+import { revokeSessions } from '../services/sessions';
+import { rateLimit, checkLoginRateLimit, clearFailedLogin, recordFailedLogin } from '../lib/rateLimit';
 import { avatarUpload, checkAvatarMagicBytes } from '../lib/uploads';
-import { AuthenticatedRequest, comparePassword, hashPassword, requireAuth, setAuthCookie, clearAuthCookie, signToken } from '../middleware/auth';
+import { AuthenticatedRequest, clearFileCookie, comparePassword, hashPassword, requireAuth, setFileCookie, signToken } from '../middleware/auth';
 
 const router = Router();
 
 // ==========================================
 // 1. AUTH ROUTES
 // ==========================================
-router.post('/api/auth/login', async (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) {
+router.post('/api/auth/login', rateLimit('login', 30, 60_000), async (req, res) => {
+  const email = normalizeEmail(req.body?.email);
+  const password = req.body?.password;
+  if (!email || typeof password !== 'string' || !password) {
     return res.status(400).json({ error: 'Vui lòng nhập email và mật khẩu' });
   }
 
-  const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'unknown';
+  // req.ip chỉ dùng X-Forwarded-For khi đã cấu hình TRUST_PROXY (không tin header tuỳ ý từ client)
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
   const rateLimitKey = `${clientIp}:${email}`;
 
   if (!checkLoginRateLimit(rateLimitKey)) {
@@ -28,7 +31,7 @@ router.post('/api/auth/login', async (req, res) => {
   }
 
   const user = await prisma.user.findUnique({ where: { email } });
-  if (!user || !comparePassword(password, user.password)) {
+  if (!user || !(await comparePassword(password, user.password))) {
     recordFailedLogin(rateLimitKey);
     return res.status(401).json({ error: 'Email hoặc mật khẩu không chính xác' });
   }
@@ -38,18 +41,15 @@ router.post('/api/auth/login', async (req, res) => {
 
   clearFailedLogin(rateLimitKey);
 
-  // Một tài khoản chỉ có một phiên: đổi mã phiên rồi báo + ngắt các kết nối realtime của phiên cũ
-  const sid = randomUUID();
-  await prisma.user.update({ where: { id: user.id }, data: { sessionId: sid } });
-  if (user.sessionId) {
-    // Chỉ đá các kết nối ĐANG có lúc này; kết nối của phiên mới (mở ngay sau khi đăng nhập) không được bị ảnh hưởng
-    const stale = await io.in(`user:${user.id}`).fetchSockets();
-    for (const sk of stale) sk.emit('session:replaced');
-    setTimeout(() => stale.forEach((sk) => sk.disconnect(true)), 300);
-  }
+  // Một tài khoản chỉ có một phiên: tăng tokenVersion làm mọi token/cookie cũ hết hiệu lực,
+  // rồi đá các kết nối realtime ĐANG có (chốt danh sách trước, để kết nối của phiên mới không bị ngắt nhầm)
+  const stale = await io.in(`user:${user.id}`).fetchSockets();
+  const fresh = await prisma.user.update({ where: { id: user.id }, data: { tokenVersion: { increment: 1 } } });
+  for (const sk of stale) sk.emit('session:replaced');
+  if (stale.length) setTimeout(() => stale.forEach((sk) => sk.disconnect(true)), 300);
 
-  const token = signToken(user, sid);
-  setAuthCookie(res, token);
+  const token = signToken(fresh);
+  setFileCookie(req, res, token);
   res.json({
     token,
     user: {
@@ -69,60 +69,65 @@ router.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res) =
     select: { id: true, email: true, name: true, role: true, avatar: true, studentCode: true, locked: true },
   });
   if (!user || user.locked) return res.status(401).json({ error: 'Tài khoản không hợp lệ hoặc đã bị khoá' });
-  // Phiên đã đăng nhập từ trước (chưa có cookie): bổ sung cookie để ảnh / tệp đính kèm tải được
-  const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : undefined;
-  if (bearer) setAuthCookie(res, bearer);
+  const bearer = req.headers.authorization;
+  if (bearer?.startsWith('Bearer ')) setFileCookie(req, res, bearer.slice(7)); // phiên cũ chưa có cookie tải tệp
   res.json({ user });
 });
 
+// Đăng xuất phía máy này: client xoá token. Muốn thu hồi phiên ở MỌI thiết bị dùng /api/auth/logout-all.
 router.post('/api/auth/logout', (_req, res) => {
-  clearAuthCookie(res);
+  clearFileCookie(res);
   res.json({ ok: true });
 });
 
-router.post('/api/auth/register', async (req, res) => {
-  const { email, password, name, studentCode } = req.body;
-  if (!email || !password || !name) {
-    return res.status(400).json({ error: 'Vui lòng điền đầy đủ thông tin' });
+router.post('/api/auth/logout-all', requireAuth, async (req: AuthenticatedRequest, res) => {
+  await revokeSessions(req.user!.id, 'Bạn đã đăng xuất khỏi mọi thiết bị');
+  clearFileCookie(res);
+  res.json({ ok: true });
+});
+
+router.get('/api/auth/config', (_req, res) => {
+  res.json({ allowRegister: ALLOW_PUBLIC_REGISTER, emailDomain: REGISTER_EMAIL_DOMAIN || null });
+});
+
+router.post('/api/auth/register', rateLimit('register', 5, 10 * 60_000), async (req, res) => {
+  if (!ALLOW_PUBLIC_REGISTER) {
+    return res.status(403).json({ error: 'Đăng ký công khai đang tắt. Vui lòng liên hệ quản trị viên Khoa để được cấp tài khoản.', code: 'REGISTRATION_DISABLED' });
   }
+  const email = normalizeEmail(req.body?.email);
+  const password = req.body?.password;
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const studentCode = typeof req.body?.studentCode === 'string' ? req.body.studentCode.trim().slice(0, 32) : '';
+  if (!email || !password || !name) return res.status(400).json({ error: 'Vui lòng điền đầy đủ thông tin', code: 'BAD_REQUEST' });
+  if (!isValidEmail(email)) return res.status(400).json({ error: 'Email không hợp lệ', code: 'BAD_REQUEST' });
+  if (REGISTER_EMAIL_DOMAIN && !email.endsWith('@' + REGISTER_EMAIL_DOMAIN)) {
+    return res.status(400).json({ error: `Chỉ chấp nhận email @${REGISTER_EMAIL_DOMAIN}`, code: 'BAD_REQUEST' });
+  }
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    return res.status(400).json({ error: 'Mật khẩu phải từ 8 đến 128 ký tự', code: 'BAD_REQUEST' });
+  }
+  if (name.length > 100) return res.status(400).json({ error: 'Tên tối đa 100 ký tự', code: 'BAD_REQUEST' });
 
   const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) {
-    return res.status(400).json({ error: 'Email này đã được sử dụng' });
-  }
+  if (existing) return res.status(400).json({ error: 'Email này đã được sử dụng', code: 'BAD_REQUEST' });
 
+  // Vai trò luôn do server quyết định (STUDENT); chỉ tự vào kênh THÔNG BÁO chung, không tự vào nhóm cộng đồng
   const user = await prisma.user.create({
-    data: {
-      email,
-      password: hashPassword(password),
-      name,
-      studentCode: studentCode || null,
-      role: 'STUDENT',
-    },
+    data: { email, password: await hashPassword(password), name, studentCode: studentCode || null, role: 'STUDENT' },
   });
-
-  // Tự động thêm vào các kênh công cộng / thông báo
-  const publicChannels = await prisma.channel.findMany({
-    where: { type: { in: ['ANNOUNCEMENT', 'COMMUNITY'] } },
-  });
-  for (const ch of publicChannels) {
-    await prisma.channelMember.create({
-      data: { channelId: ch.id, userId: user.id, role: 'MEMBER' },
+  const announcements = await prisma.channel.findMany({ where: { type: 'ANNOUNCEMENT', archived: false }, select: { id: true } });
+  if (announcements.length) {
+    await prisma.channelMember.createMany({
+      data: announcements.map((ch) => ({ channelId: ch.id, userId: user.id, role: 'MEMBER' as const })),
+      skipDuplicates: true,
     });
   }
 
   const token = signToken(user);
-  setAuthCookie(res, token);
+  setFileCookie(req, res, token);
   res.json({
     token,
-    user: {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      avatar: user.avatar,
-      studentCode: user.studentCode,
-    },
+    user: { id: user.id, email: user.email, name: user.name, role: user.role, avatar: user.avatar, studentCode: user.studentCode },
   });
 });
 

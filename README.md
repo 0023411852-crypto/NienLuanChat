@@ -47,7 +47,7 @@ Nhắn tin **thời gian thực**, **đồng bộ trạng thái đã đọc** tr
 | Mức thông báo từng kênh | Biểu tượng 🔔 trên đầu kênh: *Mặc định* (tin riêng & thông báo: mọi tin; lớp học phần: khi bị nhắc tên), *Tất cả tin nhắn*, *Chỉ khi được nhắc tên*, *Tắt*. Bật/tắt Web Push và âm thanh ở nút chuông cạnh tên mình (góc dưới sidebar). |
 | **Trang quản trị** (ADMIN) | Sidebar → *Trang quản trị*. **Tổng quan**: số người dùng, đang online, tin nhắn, tệp, biểu đồ tin nhắn 7 ngày, kênh sôi nổi nhất. **Người dùng**: tìm / lọc vai trò / trạng thái, phân trang, tạo mới (mật khẩu tự sinh hiển thị 1 lần), sửa, đổi vai trò, **khoá / mở khoá** (bị khoá → đăng xuất ngay trên mọi thiết bị), đặt lại mật khẩu, **nhập CSV** (`email,họ tên,MSSV`, có thể thêm luôn vào một lớp). **Kênh**: tạo lớp học phần (bắt buộc mã HP) / kênh thông báo, chọn GV phụ trách, sửa, **lưu trữ / khôi phục**, xoá; quản lý thành viên (thêm từng người, **thêm hàng loạt bằng email/MSSV**, đổi vai trò trong kênh, xoá). |
 | Giảng viên | Sidebar → *Quản lý lớp học phần*: chỉ thấy và quản lý thành viên các lớp mình phụ trách (cũng mở được từ tab *Thành viên* của kênh). |
-| **Tìm kiếm không dấu** | Gõ `de cuong` vẫn ra `Đề cương` (extension `unaccent` của PostgreSQL, server tự bật khi khởi động); áp dụng cho tin nhắn, tệp, danh bạ. |
+| **Tìm kiếm không dấu** | Gõ `de cuong` vẫn ra `Đề cương`: mỗi tin lưu thêm cột `contentSearch` (nội dung đã bỏ dấu, chữ thường), khi tìm thì bỏ dấu từ khoá rồi so `LIKE` — không cần extension `unaccent`. Áp dụng cho tin nhắn, tệp, danh bạ. |
 | **Web Push thật** | Chuẩn VAPID (thư viện `web-push`): người đang offline / đã đóng trình duyệt vẫn nhận thông báo theo mức thông báo từng kênh. Đăng ký ở chuông cạnh tên mình. |
 | **Xoá đoạn chat** | Menu `…` của đoạn chat → *Xoá đoạn chat*: chỉ ẩn lịch sử phía mình, người khác vẫn giữ nguyên; có tin mới thì tự hiện lại. |
 | **Kênh lưu trữ chỉ đọc** | Admin lưu trữ lớp khi hết học kỳ: vẫn xem lại được, không gửi / sửa / ghim được; *Khôi phục* để dùng lại. |
@@ -111,7 +111,7 @@ Web Push chỉ hoạt động trên `http://localhost` hoặc **HTTPS** (yêu c�
 ### 4. Tạo bảng & dữ liệu mẫu
 
 ```bash
-npm run db:migrate     # chạy migration Prisma (tạo bảng + chỉ mục full-text search)
+npm run db:migrate     # đồng bộ schema Prisma vào DB dev (db push: tạo bảng, cột, chỉ mục)
 npm run db:seed        # tạo dữ liệu mẫu (XOÁ dữ liệu cũ!)
 ```
 
@@ -226,11 +226,10 @@ NienLuanChat-clone/
 │       │   ├── auth.ts, channels.ts, messages.ts, files.ts, channelAvatars.ts
 │       │   ├── contacts.ts, sync.ts, search.ts, push.ts
 │       │   └── admin.ts, moderation.ts, invites.ts, uploads.ts
-│       ├── services/             # nghiệp vụ dùng chung: channels.ts (định dạng + quyền), direct.ts (kênh 1-1),
-│       │                         #   moderation.ts (cấm/khoá chat), delivery.ts (đã nhận), search.ts, push.ts
+│       ├── services/             # nghiệp vụ dùng chung: channels.ts (định dạng + quyền), direct.ts (kênh 1-1)
 │       ├── realtime/socket.ts    # Socket.IO: handshake, phòng, tin nhắn, đang soạn, presence
-│       ├── state/                # chỉ còn presence (ai đang online - dữ liệu tạm, tự dựng lại khi kết nối)
-│       └── lib/                  # uploads.ts (multer, magic bytes), rateLimit.ts, text.ts (bỏ dấu tiếng Việt)
+│       ├── state/                # trạng thái trong bộ nhớ / file: moderation, delivered, invites, presence
+│       └── lib/                  # uploads.ts (multer, magic bytes), rateLimit.ts
 └── client/
     ├── index.html, vite.config.ts, tailwind.config.js
     ├── public/                   # sw.js (nhận Web Push), logo.svg
@@ -257,17 +256,13 @@ NienLuanChat-clone/
 ### Cơ sở dữ liệu (Prisma - 7 Models)
 
 - `User` — `role` (STUDENT / LECTURER / ADMIN), `email`, `name`, `password` (bcrypt), `avatar`, `studentCode`, `locked`, `lastSeenAt`.
-- `Channel` — `type` (CLASS / ANNOUNCEMENT / DIRECT / COMMUNITY), `name`, `courseCode`, `description`, `archived`, `lastSeq` (bộ đếm seq của kênh), `chatLocked` (khoá chat cả nhóm), `dmKey` (UNIQUE, "idNhỏ:idLớn" của kênh 1-1 để chống trùng) (DM 1-1 được truy vấn quan hệ qua `ChannelMember` không cần trường dư thừa).
-- `ChannelMember` — `role` (OWNER / MODERATOR / MEMBER), `lastReadSeq` (tiến độ đọc tự động cập nhật khi xem kênh), `lastDeliveredSeq` (tin cuối đã NHẬN — 2 dấu tích; chỉ tăng nhờ `GREATEST`), `clearedSeq`, `lastReadMessageId`, `lastReadAt`, `notifyLevel` (DEFAULT / ALL / MENTIONS / NONE).
-- `Message` — `seq` (số thứ tự **riêng từng kênh** 1, 2, 3..., cấp bằng cách tăng nguyên tử `Channel.lastSeq` **trong cùng transaction với việc lưu tin** (lỗi thì rollback, seq không nhảy cóc); `UNIQUE(channelId, seq)`; dùng để phân trang & tải bù), `mentionAll` (tin có @all), `clientId` (unique, chống gửi trùng), `content`, `contentSearch` (nội dung đã bỏ dấu + chữ thường, dùng để tìm không dấu), `type`, `replyToId`, `pinned`/`pinnedAt`/`pinnedById`, `createdAt`, `editedAt`, `deletedAt`.
+- `Channel` — `type` (CLASS / ANNOUNCEMENT / DIRECT / COMMUNITY), `name`, `courseCode`, `description`, `archived`, `lastSeq` (bộ đếm seq của kênh), `dmKey` (UNIQUE, "idNhỏ:idLớn" của kênh 1-1 để chống trùng) (DM 1-1 được truy vấn quan hệ qua `ChannelMember` không cần trường dư thừa).
+- `ChannelMember` — `role` (OWNER / MODERATOR / MEMBER), `lastReadSeq` (tiến độ đọc tự động cập nhật khi xem kênh), `lastReadMessageId`, `lastReadAt`, `notifyLevel` (DEFAULT / ALL / MENTIONS / NONE).
+- `Message` — `seq` (số thứ tự **riêng từng kênh** 1, 2, 3..., cấp bằng cách tăng nguyên tử `Channel.lastSeq`; `UNIQUE(channelId, seq)`; dùng để phân trang & tải bù), `mentionAll` (tin có @all), `clientId` (unique, chống gửi trùng), `content`, `type`, `replyToId`, `pinned`/`pinnedAt`/`pinnedById`, `createdAt`, `editedAt`, `deletedAt`.
 - `Attachment` — `channelId` (kiểm quyền tải tệp), `messageId`, `uploaderId`, `filename`, `mime`, `size` (tối đa 20MB), `isImage`, `path`, `url`.
 - `Mention` — tin nhắn ↔ người dùng được nhắc tên; khi nhắc `@all`, hệ thống tự động sinh liên kết mention cho toàn bộ thành viên kênh để đếm huy hiệu chính xác.
-- `ChannelBan` — cấm chat một thành viên trong một kênh: `(channelId, userId)` là khoá chính, `until`, `reason`. Server kiểm tra bảng này **trước khi lưu tin**.
-- `InviteLink` — liên kết mời: `code`, `channelId`, `createdById`, `expiresAt`, `maxUses`, `usedCount`, `revoked`.
 - `PushSubscription` — `endpoint`, `p256dh`, `auth` (chuẩn VAPID) để gửi Web Push khi offline.
 
-> **Trạng thái bền vững:** cấm chat, khoá chat, liên kết mời và trạng thái "đã nhận" đều nằm trong PostgreSQL (không còn bộ nhớ / file JSON) nên tắt-bật lại server vẫn còn nguyên. Kiểm thử: `scripts/tests/persistence.test.ts` (bước `setup` → restart server → `verify`).
->
 > **Lưu ý kiến trúc đã tối ưu:** Theo góp ý của Thầy hướng dẫn, hệ thống **không cần bảng `MessageAck` riêng biệt** mà sử dụng trực tiếp điều kiện `ChannelMember.lastReadSeq >= Message.seq`. Nhờ đó, khi sinh viên mở xem kênh, hệ thống tự động ghi nhận là đã đọc thông báo, không yêu cầu sinh viên phải bấm nút thủ công và tránh tạo thêm bảng dữ liệu thừa.
 
 ### Tìm kiếm tin nhắn & tệp tin
@@ -338,20 +333,81 @@ Socket `message:send` giới hạn 30 tin / phút / người dùng; khi vượt 
 - **Không bật được thông báo đẩy** → trình duyệt đã chặn quyền thông báo cho trang (bấm biểu tượng ổ khoá trên thanh địa chỉ để cho phép), hoặc đang mở bằng IP LAN qua HTTP (Web Push cần `localhost` hoặc HTTPS).
 - **Tải tệp báo "Loại tệp không được hỗ trợ"** → chỉ các đuôi trong danh sách cho phép; ảnh/PDF còn bị kiểm tra nội dung thật (đổi đuôi `.exe` thành `.png` sẽ bị chặn).
 
-## Hướng phát triển thêm
+## Trạng thái gửi tin & lưu trạng thái (theo góp ý của thầy)
 
-- Bình chọn nhanh trong lớp, "giờ yên tĩnh" cho thông báo, giao diện mobile / PWA cài đặt được.
-- Lưu tệp lên dịch vụ lưu trữ đối tượng (S3/MinIO) thay cho thư mục `uploads/` khi triển khai nhiều máy chủ; Socket.IO Redis adapter.
-- Quét virus tệp tải lên: không cần cho niên luận — thay bằng kiểm tra loại file theo nội dung thật (magic bytes), giới hạn dung lượng và đổi tên ngẫu nhiên khi lưu (đã làm).
-- Tách PostgreSQL test qua `DATABASE_URL_TEST` để bộ test tích hợp không ghi vào DB phát triển.
+- **3 trạng thái tin:** *Đang gửi* (đồng hồ) → *Đã gửi* chỉ khi server trả về `seq` → hoặc *Lỗi* (chữ đỏ, nút **Gửi lại**).
+  Tin chỉ bị xoá khỏi hàng đợi (IndexedDB) khi đã nhận `seq`. Mất mạng / hết thời gian chờ / lỗi máy chủ (5xx, mã `INTERNAL`) → giữ trong hàng đợi và tự gửi lại;
+  lỗi 4xx (`NOT_FOUND`, `FORBIDDEN`, `RATE_LIMITED`…) → trạng thái Lỗi, không im lặng bỏ qua.
+- **seq theo kênh** được cấp bằng `UPDATE "Channel" SET "lastSeq" = "lastSeq" + 1 … RETURNING` **trong cùng transaction** với lệnh tạo tin (`nextSeq` trong `server/src/db/prisma.ts`) → không trùng, không nhảy cóc.
+- **Lưu trong PostgreSQL** (không còn bộ nhớ / file JSON): `ChannelMember.lastDeliveredSeq` (đã nhận, chỉ tăng bằng `GREATEST`), bảng `channel_bans` (cấm chat, có thời hạn), `Channel.chatLocked` (khoá chat nhóm), bảng `invite_links` (liên kết mời có hạn dùng / số lượt / thu hồi).
+  Kiểm tra: cấm 1 sinh viên, tạo 1 link mời, tắt server rồi bật lại → cả hai vẫn còn hiệu lực.
 
-### Hạn chế & Hướng phát triển
+## Phân quyền & phiên đăng nhập (nhóm P0 của kế hoạch tối ưu)
 
-| Hạn chế | Hướng khắc phục | Ưu tiên |
-|---|---|---|
-| Upload local, chưa scale ngang | S3/MinIO + Redis adapter cho Socket.IO | Cao |
-| Chưa có read-receipt từng tin độc lập | Thêm bảng `MessageRead` nếu nghiệp vụ cần | Thấp |
-| Bộ test tích hợp cần PostgreSQL riêng | Dùng `DATABASE_URL_TEST` và chạy test DB biệt lập | Cao |
+- **Một chính sách quyền chung** (`checkChannelAccess` trong `server/src/services/channels.ts`), REST và Socket cùng gọi qua `server/src/services/messages.ts`:
+  - **DM:** chỉ 2 người tham gia mới đọc/gửi/tìm/tải tệp; **ADMIN không đọc DM** của người khác.
+  - **Lớp học phần / nhóm:** phải là thành viên. GV chỉ quản lý lớp mình là thành viên (không phải mọi lớp). ADMIN quản trị kênh nhưng tìm kiếm chỉ trong kênh mình tham gia.
+  - **Thông báo chung:** mọi tài khoản xem; GV/ADMIN đăng. **Kênh lưu trữ:** chỉ đọc (không gửi/sửa/thu hồi/ghim).
+  - **Liên kết mời:** chỉ chủ/phó nhóm, GV của lớp, ADMIN; không dùng cho DM / kênh thông báo.
+- **Gửi tin an toàn:** kiểm tra quyền xem kênh *trước* khi trả bản trùng `clientId` (clientId của người khác → `CONFLICT`, không lộ nội dung).
+  Reply phải cùng kênh; mention chỉ thành viên kênh; tệp phải cùng kênh, do chính mình tải lên và chưa gắn tin khác.
+  Cấp seq, tạo tin, gắn tệp, mention nằm trong **một transaction** — lỗi ở bất kỳ bước nào thì rollback toàn bộ (không tin rác, không nhảy seq).
+- **Phiên:** JWT mang `tokenVersion`; REST và Socket cùng kiểm tra trong CSDL (còn tồn tại, chưa khoá, phiên chưa bị thu hồi, vai trò lấy từ CSDL).
+  Khoá tài khoản / đặt lại mật khẩu → mọi phiên cũ hết hiệu lực và socket đang mở bị ngắt ngay. Đổi vai trò → socket đang mở dùng vai trò mới.
+  *Giới hạn:* `POST /api/auth/logout` chỉ đăng xuất máy hiện tại (xoá token phía client); `POST /api/auth/logout-all` thu hồi phiên ở mọi thiết bị.
+- **Một tài khoản – một phiên:** mỗi lần đăng nhập tăng `tokenVersion` nên token/cookie ở nơi khác hết hiệu lực; các kết nối realtime đang mở nhận `session:replaced` và bị ngắt (thiết bị cũ tự về màn hình đăng nhập). Mã QR link mời được tạo cục bộ bằng thư viện `qrcode` (không gửi link ra dịch vụ ngoài).
+- **Đăng ký công khai tắt mặc định** (`ALLOW_PUBLIC_REGISTER=false`): tài khoản do quản trị viên tạo / nhập CSV. Nếu bật, có thể giới hạn tên miền
+  bằng `REGISTER_EMAIL_DOMAIN` (chỉ là lọc tên miền, không phải xác minh danh tính). Tài khoản tự đăng ký chỉ tự vào kênh thông báo chung.
+- Regression test: `cd server && npm run test:p0` (cần DB test đã `npm run db:reset`).
+
+## Đồng bộ, hàng đợi và giới hạn (nhóm P1)
+
+- **Đã đọc / đã nhận** (`server/src/services/reads.ts`): REST `/read`, Socket `channel:read` và `message:ack` dùng chung một hàm —
+  con trỏ chỉ tăng (cập nhật nguyên tử), không vượt `Channel.lastSeq`, `lastReadMessageId` lấy đúng tin theo seq; kết quả thực tế được phát cho
+  mọi tab của chính mình (`user:<id>`) và cho kênh. Đọc đồng nghĩa đã nhận. "Đã nhận" chỉ ghi khi client báo, không suy ra từ online.
+- **Hàng đợi gửi (outbox):** lỗi tạm thời (mất mạng, hết giờ chờ, 5xx, `RATE_LIMITED`) tự gửi lại với thời gian chờ tăng dần (2 s → tối đa 60 s);
+  lỗi khác hiện *Lỗi* + *Gửi lại*. Không lưu được vào IndexedDB (hết dung lượng) thì báo lỗi ngay. Hàng đợi tách theo tài khoản;
+  đăng xuất khi còn tin chưa gửi sẽ hỏi xác nhận (tin vẫn giữ trên máy, tự gửi khi tài khoản đó đăng nhập lại).
+- **Tải bù** `GET /api/sync?cursors={...}&limit=1..200&channels=0|1`: tối đa `limit` tin *mỗi kênh* mỗi lần (mặc định 100), trả `cursors` và
+  `hasMore` thật; client lặp đến hết và chỉ nâng con trỏ liên tiếp (không nhảy qua khoảng trống). Cursor sai kiểu → 400.
+  Socket vào phòng kênh ngay trong handshake nên không lỡ tin giữa lúc kết nối và lúc tải bù. Tải bù lỗi → tự thử lại.
+  *Giới hạn:* sửa / thu hồi / ghim lúc mất mạng không tạo seq mới; khi kết nối lại chỉ làm mới 50 tin mới nhất và danh sách ghim của kênh đang mở.
+- **Thành viên:** thêm / xoá / rời kênh / tham gia qua link cập nhật phòng Socket ở mọi tab; người bị xoá ngừng nhận tin ngay, nhận
+  `channel:removed` và bản sao offline của kênh bị xoá khỏi máy. `typing` chỉ phát trong kênh mình tham gia, có giới hạn tần suất.
+- **Giới hạn & lỗi:** nội dung ≤ 10.000 ký tự, ≤ 10 tệp, ≤ 50 mention mỗi tin; JSON ≤ 2 MB; gói Socket.IO ≤ 1 MB. Giới hạn tần suất:
+  gửi tin 30/phút, đăng nhập 30/phút/IP, đăng ký 5/10 phút/IP, tìm kiếm 60/phút, tải tệp 30/phút. `X-Forwarded-For` chỉ được tin khi đặt `TRUST_PROXY`.
+  Lỗi trả mã chuẩn (`BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `INTERNAL`), không lộ stack.
+  Lỗi trong route async được bắt (`server/src/lib/asyncErrors.ts`) thay vì làm sập tiến trình.
+- **Tải tệp:** kiểm tra quyền gửi *trước* khi ghi tệp ra đĩa; MIME do server xác định theo đuôi đã kiểm tra (bỏ qua MIME trình duyệt gửi);
+  chỉ ảnh / PDF / âm thanh / video hiển thị inline, còn lại luôn tải xuống; lỗi CSDL thì xoá tệp tạm.
+- Regression test: `cd server && npm run test:p1` (nếu vừa chạy `test:p0` thì đợi 1 phút vì giới hạn 30 tin/phút).
+
+## CSDL, hiệu năng và vận hành (nhóm P2)
+
+- **Migration:** `prisma/migrations/0_init` là baseline sinh từ `schema.prisma` (các migration viết tay cũ chuyển sang
+  `prisma/migrations_archive/`, xem README trong đó). DB mới: `npm run db:deploy`. DB dev/test: `npm run db:reset` (xoá sạch + seed — **không**
+  dùng trên DB thật). DB đang có dữ liệu tạo bằng `db push`: sao lưu, `npm run db:migrate`, rồi `npm run db:baseline`.
+- **Index theo truy vấn thực tế:** `ChannelMember(userId)`, `Attachment(channelId, createdAt)`, `Attachment(messageId)`, `Mention(userId)`,
+  `PushSubscription(userId)`, `Message(channelId, pinned)`, `User(studentCode)` (chưa kiểm bằng `EXPLAIN ANALYZE` vì chưa có DB test có dữ liệu lớn).
+- **Tìm không dấu không còn tải cả bảng vào Node:** thêm cột `User.nameSearch`, `Channel.nameSearch`, `Attachment.filenameSearch`
+  (cùng `Message.contentSearch`) — tự ghi khi tạo/sửa, điền bù khi khởi động; tìm bằng `LIKE` trong PostgreSQL. Không dùng extension.
+- **Lịch sử tin:** keyset theo seq, `limit` 1..100, lấy `limit+1` nên `hasMore` / `hasNewer` chính xác; hỗ trợ `?around=<messageId>`
+  (nhảy tới kết quả tìm kiếm). Danh sách ghim tối đa 100, ẩn tin đã thu hồi.
+- **Không tải dữ liệu nhạy cảm:** tin nhắn chỉ lấy `id, name, avatar, role` của người gửi; API quản trị không trả hash mật khẩu.
+  bcrypt chạy async (không chặn realtime khi đăng nhập / nhập CSV). Mật khẩu đặt lại dùng `crypto.randomBytes`.
+- **Web:** CORS chỉ cho `CLIENT_ORIGIN`; header `nosniff`, `no-referrer`, `X-Frame-Options: DENY`; `.gitignore` chặn mọi `.env.*` (trừ file mẫu).
+- **Vận hành:** `GET /api/health?db=1` kiểm tra CSDL (503 nếu lỗi); Ctrl+C / SIGTERM tắt êm (đóng socket, HTTP, Prisma).
+- **Còn lại (chưa làm):** chưa đo benchmark / EXPLAIN; danh sách `ackUserIds` vẫn tính cho từng tin (ổn với lớp vài chục người, nhóm rất đông nên đổi
+  sang tổng số + endpoint chi tiết); chưa có CI.
+
+## Hướng phát triển khi có thể
+
+- **Web Push thật** (không bắt buộc): `localhost` được trình duyệt coi như HTTPS nên thử được trên Chrome/Edge cùng máy bằng VAPID key thật; thử trên điện thoại qua Cloudflare Tunnel.
+- **Triển khai lên server thật:** đề không yêu cầu, demo chạy local bằng Docker.
+- **Mở rộng ngang** (Redis adapter, lưu tệp lên cloud): vượt phạm vi niên luận.
+- **Quét virus:** không làm; thay vào đó kiểm tra loại tệp theo nội dung thật (magic bytes), giới hạn dung lượng, đổi tên tệp ngẫu nhiên khi lưu.
+- **Xem trước PDF:** trình duyệt tự mở khi server trả `Content-Type: application/pdf`.
+- **Kiểm thử giao diện tự động:** không bắt buộc; dùng bảng 15 dòng kiểm thử thủ công của mốc 3.
 
 ### Sơ đồ luồng chính
 

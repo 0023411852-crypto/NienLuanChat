@@ -1,15 +1,25 @@
 import fs from 'fs';
+import crypto from 'crypto';
 /** Quản trị: thống kê, người dùng, kênh, thành viên */
 import { Router } from 'express';
 import { io } from '../core/context';
 import { prisma } from '../db/prisma';
+import { isValidEmail, normalizeEmail } from '../config';
+import { joinChannelRoom, leaveChannelRoom, refreshSocketUser, revokeSessions } from '../services/sessions';
+import { checkChannelAccess } from '../services/channels';
 import { AuthenticatedRequest, hashPassword, requireAuth } from '../middleware/auth';
 import { getFormattedChannel } from '../services/channels';
-import { bannedUserIds } from '../services/moderation';
+import { bannedUserIds } from '../state/moderation';
 import { onlineUsers } from '../state/presence';
 import { containsFilter } from '../services/search';
 
 const router = Router();
+
+/** Không bao giờ trả hash mật khẩu / tokenVersion ra ngoài. */
+function publicUser<T extends { password?: unknown; tokenVersion?: unknown }>(u: T) {
+  const { password: _p, tokenVersion: _t, ...rest } = u;
+  return rest;
+}
 
 // Admin endpoints - Thống kê hệ thống
 router.get('/api/admin/stats', requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -72,7 +82,8 @@ router.get('/api/admin/stats', requireAuth, async (req: AuthenticatedRequest, re
     for (let i = 0; i < 7; i++) {
       const d = new Date(sevenDaysAgo);
       d.setDate(d.getDate() + i);
-      dayMap[localDay(d)] = 0;
+      const dayStr = localDay(d);
+      dayMap[dayStr] = 0;
     }
     recentMessages.forEach((m) => {
       const dayStr = localDay(m.createdAt);
@@ -195,18 +206,28 @@ router.post('/api/admin/users', requireAuth, async (req: AuthenticatedRequest, r
   if (req.user!.role !== 'ADMIN') {
     return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền tạo người dùng' });
   }
-  const { name, email, role, studentCode, password } = req.body;
+  const { name, role, studentCode, password } = req.body;
+  const email = normalizeEmail(req.body?.email);
+  if (!isValidEmail(email) || typeof name !== 'string' || !name.trim()) {
+    return res.status(400).json({ error: 'Email hoặc tên không hợp lệ', code: 'BAD_REQUEST' });
+  }
+  if (role !== undefined && !['STUDENT', 'LECTURER', 'ADMIN'].includes(role)) {
+    return res.status(400).json({ error: 'Vai trò không hợp lệ', code: 'BAD_REQUEST' });
+  }
+  if (await prisma.user.findUnique({ where: { email } })) {
+    return res.status(400).json({ error: 'Email này đã được sử dụng', code: 'BAD_REQUEST' });
+  }
   const pw = password || 'KhoaChat@123';
   const user = await prisma.user.create({
     data: {
-      name,
+      name: name.trim(),
       email,
       role: role || 'STUDENT',
       studentCode: studentCode || null,
-      password: hashPassword(pw),
+      password: await hashPassword(pw),
     },
   });
-  res.json({ user, password: pw });
+  res.json({ user: publicUser(user), password: pw });
 });
 
 router.post('/api/admin/users/:id/reset-password', requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -214,13 +235,13 @@ router.post('/api/admin/users/:id/reset-password', requireAuth, async (req: Auth
     return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền đặt lại mật khẩu' });
   }
 
-  const randomChars = Math.random().toString(36).slice(-6);
-  const newPassword = `Khoa@${randomChars}`;
+  const newPassword = `Khoa@${crypto.randomBytes(6).toString('base64url')}`; // ngẫu nhiên an toàn (không dùng Math.random)
 
   await prisma.user.update({
     where: { id: req.params.id },
-    data: { password: hashPassword(newPassword) },
+    data: { password: await hashPassword(newPassword) },
   });
+  await revokeSessions(req.params.id, 'Mật khẩu đã được đặt lại'); // phiên cũ hết hiệu lực
 
   res.json({ password: newPassword });
 });
@@ -230,6 +251,9 @@ router.patch('/api/admin/users/:id', requireAuth, async (req: AuthenticatedReque
     return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền chỉnh sửa tài khoản' });
   }
   const { name, email, role, studentCode, locked } = req.body;
+  if (role !== undefined && !['STUDENT', 'LECTURER', 'ADMIN'].includes(role)) {
+    return res.status(400).json({ error: 'Vai trò không hợp lệ', code: 'BAD_REQUEST' });
+  }
   const user = await prisma.user.update({
     where: { id: req.params.id },
     data: {
@@ -241,9 +265,11 @@ router.patch('/api/admin/users/:id', requireAuth, async (req: AuthenticatedReque
     },
   });
   if (locked) {
-    io.to(`user:${user.id}`).emit('session:revoked');
+    await revokeSessions(user.id, 'Tài khoản đã bị khoá'); // ngắt mọi socket + JWT cũ không dùng lại được
+  } else if (role !== undefined || name !== undefined || email !== undefined) {
+    await refreshSocketUser(user.id); // socket đang mở dùng vai trò mới ngay
   }
-  res.json({ user });
+  res.json({ user: publicUser(user) });
 });
 
 router.post('/api/admin/users/import', requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -276,7 +302,7 @@ router.post('/api/admin/users/import', requireAuth, async (req: AuthenticatedReq
             name,
             studentCode: studentCode || null,
             role: 'STUDENT',
-            password: hashPassword(pw),
+            password: await hashPassword(pw),
           },
         });
         created++;
@@ -287,6 +313,7 @@ router.post('/api/admin/users/import', requireAuth, async (req: AuthenticatedReq
           create: { channelId, userId: u.id, role: 'MEMBER' },
           update: {},
         });
+        joinChannelRoom(u.id, channelId);
         addedToChannel++;
       }
     } catch (e: any) {
@@ -368,7 +395,8 @@ router.post('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest
         where: { channelId_userId: { channelId: channel.id, userId: u.id } },
         create: { channelId: channel.id, userId: u.id, role: 'MEMBER' },
         update: {},
-      }).catch(() => {});
+      });
+      joinChannelRoom(u.id, channel.id);
     }
   }
 
@@ -412,11 +440,10 @@ router.delete('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedR
     });
   }
 
-  // Giải tán = xoá vĩnh viễn kênh cùng tin nhắn (các bảng liên quan xoá theo cascade). Giao diện đã hỏi xác nhận.
+  // Giải tán = xoá vĩnh viễn kênh cùng tin nhắn (cấm chat, liên kết mời, tệp... xoá theo cascade). Giao diện đã hỏi xác nhận.
   const files = await prisma.attachment.findMany({ where: { channelId: channel.id }, select: { path: true } });
-
   await prisma.channel.delete({ where: { id: req.params.id } });
-  // Dọn tệp đính kèm trên đĩa (không để lỗi xoá tệp làm hỏng việc giải tán)
+  // Dọn tệp đính kèm trên đĩa (lỗi xoá tệp không làm hỏng việc giải tán)
   for (const f of files) {
     try { fs.unlinkSync(f.path); } catch { /* đã mất hoặc không có quyền */ }
   }
@@ -461,7 +488,8 @@ router.get('/api/admin/channels/:id/members', requireAuth, async (req: Authentic
   if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
 
   const myMembership = channel.members.find((m) => m.userId === req.user!.id);
-  const canManage = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER' || myMembership?.role === 'MODERATOR' || req.user!.role === 'LECTURER';
+  // GV chỉ quản lý lớp học phần mình là thành viên (được giao), không phải mọi kênh
+  const canManage = (await checkChannelAccess(channel.id, req.user!.id, req.user!.role)).canManage;
   if (!canManage) {
     return res.status(403).json({ error: 'Bạn không có quyền xem hoặc quản lý thành viên kênh này' });
   }
@@ -501,7 +529,8 @@ router.post('/api/admin/channels/:id/members', requireAuth, async (req: Authenti
   if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
 
   const myMembership = channel.members.find((m) => m.userId === req.user!.id);
-  const canManage = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER' || myMembership?.role === 'MODERATOR' || req.user!.role === 'LECTURER';
+  // GV chỉ quản lý lớp học phần mình là thành viên (được giao), không phải mọi kênh
+  const canManage = (await checkChannelAccess(channel.id, req.user!.id, req.user!.role)).canManage;
   if (!canManage) {
     return res.status(403).json({ error: 'Bạn không có quyền thêm thành viên' });
   }
@@ -528,6 +557,7 @@ router.post('/api/admin/channels/:id/members', requireAuth, async (req: Authenti
         data: { channelId: channel.id, userId: uid, role: 'MEMBER' },
       });
       currentMemberSet.add(uid);
+      joinChannelRoom(uid, channel.id);
       added++;
       io.to(`user:${uid}`).emit('channel:changed', { channelId: channel.id });
     }
@@ -557,6 +587,7 @@ router.post('/api/admin/channels/:id/members', requireAuth, async (req: Authenti
         data: { channelId: channel.id, userId: u.id, role: 'MEMBER' },
       });
       currentMemberSet.add(u.id);
+      joinChannelRoom(u.id, channel.id);
       added++;
       io.to(`user:${u.id}`).emit('channel:changed', { channelId: channel.id });
     }
@@ -575,7 +606,7 @@ router.patch('/api/admin/channels/:id/members/:userId', requireAuth, async (req:
   if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
 
   const myMembership = channel.members.find((m) => m.userId === req.user!.id);
-  const canManage = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER';
+  const canManage = channel.type !== 'DIRECT' && (req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER'); // DM: không thêm/bớt/đổi vai trò
   if (!canManage) {
     return res.status(403).json({ error: 'Bạn không có quyền đổi vai trò thành viên' });
   }
@@ -608,7 +639,7 @@ router.delete('/api/admin/channels/:id/members/:userId', requireAuth, async (req
   if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
 
   const myMembership = channel.members.find((m) => m.userId === req.user!.id);
-  const canManage = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER' || myMembership?.role === 'MODERATOR';
+  const canManage = channel.type !== 'DIRECT' && (req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER' || myMembership?.role === 'MODERATOR'); // DM: không thêm/bớt/đổi vai trò
   if (!canManage) {
     return res.status(403).json({ error: 'Bạn không có quyền xoá thành viên khỏi kênh này' });
   }
@@ -619,6 +650,7 @@ router.delete('/api/admin/channels/:id/members/:userId', requireAuth, async (req
       userId: req.params.userId,
     },
   });
+  leaveChannelRoom(req.params.userId, req.params.id); // ngừng nhận tin ở mọi tab của người bị xoá
 
   io.to(`channel:${req.params.id}`).emit('channel:changed', { channelId: req.params.id });
   io.to(`user:${req.params.userId}`).emit('channel:removed', { channelId: req.params.id });
