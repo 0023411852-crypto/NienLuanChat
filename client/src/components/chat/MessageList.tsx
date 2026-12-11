@@ -95,7 +95,7 @@ export default function MessageList({
 
   return (
     <div className="relative min-h-0 flex-1">
-      <div ref={ref} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto bg-slate-50 dark:bg-[#18191a] px-3 py-3 sm:px-4 sm:py-4" data-message-list>
+      <div ref={ref} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-[#18191a] px-3 py-3 sm:px-4 sm:py-4" data-message-list>
         {data?.loaded && !data.hasMore && (
           <div className="mb-6 mt-2 text-center">
             <div className="mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 dark:bg-sky-950/40 text-2xl">👋</div>

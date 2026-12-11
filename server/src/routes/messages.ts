@@ -4,7 +4,7 @@ import { io } from '../core/context';
 import { prisma } from '../db/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { checkChannelAccess, formatMessage } from '../services/channels';
-import { getDeliveredSeq, setDeliveredSeq } from '../state/delivered';
+import { setDeliveredSeq } from '../services/delivery';
 
 const router = Router();
 
@@ -52,7 +52,7 @@ router.get('/api/channels/:id/messages', requireAuth, async (req: AuthenticatedR
     }),
     prisma.channelMember.findMany({
       where: { channelId },
-      select: { userId: true, lastReadSeq: true },
+      select: { userId: true, lastReadSeq: true, lastDeliveredSeq: true },
     }),
   ]);
   if (!after) messages.reverse();
@@ -60,8 +60,7 @@ router.get('/api/channels/:id/messages', requireAuth, async (req: AuthenticatedR
   const formattedMessages = messages.map((m) => {
     const ackUserIds = members
       .filter((mb) => {
-        const delSeq = getDeliveredSeq(channelId, mb.userId);
-        return mb.lastReadSeq >= m.seq || delSeq >= m.seq;
+        return mb.lastReadSeq >= m.seq || mb.lastDeliveredSeq >= m.seq;
       })
       .map((mb) => mb.userId);
 
@@ -114,15 +113,14 @@ router.get('/api/channels/:id/pins', requireAuth, async (req: AuthenticatedReque
     }),
     prisma.channelMember.findMany({
       where: { channelId },
-      select: { userId: true, lastReadSeq: true },
+      select: { userId: true, lastReadSeq: true, lastDeliveredSeq: true },
     }),
   ]);
 
   const formattedPins = pins.map((m) => {
     const ackUserIds = members
       .filter((mb) => {
-        const delSeq = getDeliveredSeq(channelId, mb.userId);
-        return mb.lastReadSeq >= m.seq || delSeq >= m.seq;
+        return mb.lastReadSeq >= m.seq || mb.lastDeliveredSeq >= m.seq;
       })
       .map((mb) => mb.userId);
 
@@ -251,7 +249,7 @@ router.post('/api/channels/:id/read', requireAuth, async (req: AuthenticatedRequ
     userId: req.user!.id,
     at: new Date().toISOString(),
   };
-  setDeliveredSeq(channelId, req.user!.id, state.seq);
+  await setDeliveredSeq(channelId, req.user!.id, state.seq);
   io.to(`channel:${channelId}`).emit('channel:read', state);
   io.to(`user:${req.user!.id}`).emit('channel:read', state);
   res.json({ ok: true, ...state });

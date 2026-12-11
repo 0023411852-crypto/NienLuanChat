@@ -4,6 +4,7 @@
  * Nếu DB không bật được unaccent thì tự lùi về tìm không phân biệt hoa thường.
  */
 import { prisma } from '../db/prisma';
+import { removeAccents } from '../lib/text';
 
 type SearchTable = 'Message' | 'Attachment' | 'User' | 'Channel';
 
@@ -27,6 +28,12 @@ export async function ensureUnaccent(): Promise<boolean> {
  * `table`/`column` là hằng do code truyền vào (không bao giờ lấy từ người dùng).
  */
 export async function containsFilter(table: SearchTable, column: string, q: string): Promise<any> {
+  // Tin nhắn: so sánh trên cột contentSearch (đã bỏ dấu lúc lưu) — không cần extension, dùng được index/LIMIT
+  if (table === 'Message') {
+    const kw = '%' + removeAccents(q).replace(/[\\%_]/g, (c) => '\\' + c) + '%'; // % _ \ là chữ thường, không phải ký tự đại diện
+    const rows = await prisma.$queryRaw<{ id: string }[]>`SELECT id FROM "Message" WHERE "contentSearch" LIKE ${kw} ORDER BY seq DESC LIMIT 5000`;
+    return { id: { in: rows.map((r) => r.id) } };
+  }
   if (!unaccentReady) return { [column]: { contains: q, mode: 'insensitive' } };
   const pattern = '%' + q.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
   const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(

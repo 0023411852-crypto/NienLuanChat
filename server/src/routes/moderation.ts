@@ -5,7 +5,7 @@ import { io } from '../core/context';
 import { prisma } from '../db/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { formatMessage } from '../services/channels';
-import { channelChatLocked, mutedMembers, saveModerationData } from '../state/moderation';
+import { isBanned, setBan, isChatLocked, setChatLocked } from '../services/moderation';
 
 const router = Router();
 
@@ -30,14 +30,8 @@ router.post('/api/channels/:id/mute/:userId', requireAuth, async (req: Authentic
     return res.status(400).json({ error: 'Không thể cấm chat chủ kênh hoặc quản trị viên' });
   }
 
-  const key = `${channel.id}:${req.params.userId}`;
-  const currentlyMuted = mutedMembers.has(key);
-  if (currentlyMuted) {
-    mutedMembers.delete(key);
-  } else {
-    mutedMembers.add(key);
-  }
-  saveModerationData();
+  const currentlyMuted = await isBanned(channel.id, req.params.userId);
+  await setBan(channel.id, req.params.userId, !currentlyMuted, typeof req.body?.reason === 'string' ? req.body.reason : undefined);
 
   const sysContent = currentlyMuted
     ? `${req.user!.name} đã mở cấm chat cho ${targetMember.user.name}`
@@ -75,13 +69,8 @@ router.post('/api/channels/:id/lock-chat', requireAuth, async (req: Authenticate
     return res.status(403).json({ error: 'Bạn không có quyền khoá/mở chat kênh này' });
   }
 
-  const currentlyLocked = channelChatLocked.has(channel.id);
-  if (currentlyLocked) {
-    channelChatLocked.delete(channel.id);
-  } else {
-    channelChatLocked.add(channel.id);
-  }
-  saveModerationData();
+  const currentlyLocked = await isChatLocked(channel.id);
+  await setChatLocked(channel.id, !currentlyLocked);
 
   const sysContent = currentlyLocked
     ? `${req.user!.name} đã mở lại chat nhóm cho tất cả thành viên`

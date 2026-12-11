@@ -62,7 +62,13 @@ export function useChat() {
 
 type AckRes<T = Record<string, unknown>> = ({ ok: true; error?: never; code?: never } & T) | { ok: false; error: string; code?: string };
 type SendAck = AckRes<{ message: Message; duplicate: boolean }>;
-const PERMANENT_ERRORS = new Set(['FORBIDDEN', 'BAD_REQUEST', 'NOT_FOUND', 'UNSUPPORTED_TYPE', 'FILE_TOO_LARGE']);
+/**
+ * Lỗi TẠM THỜI (mất mạng, server 5xx, bị giới hạn tốc độ): giữ tin trong outbox và tự gửi lại.
+ * Mọi lỗi khác do server từ chối (4xx: không có quyền, kênh không tồn tại, dữ liệu sai...) là lỗi VĨNH VIỄN:
+ * chuyển tin sang trạng thái "Lỗi" để người dùng thấy và bấm "Gửi lại" — không bao giờ im lặng bỏ qua.
+ */
+const TRANSIENT_ERRORS = new Set(['RATE_LIMITED', 'SERVER_ERROR']);
+const RETRY_DELAY_MS = 5000;
 
 export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUnauthorized: () => void; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -73,6 +79,8 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
   const [socket, setSocket] = useState<Socket | null>(null);
   const maxSeqRef = useRef<Record<string, number>>({}); // seq lớn nhất đã thấy của TỪNG kênh (seq đánh số riêng theo kênh) -> tải bù
   const flushingRef = useRef(false);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const flushOutboxRef = useRef<() => Promise<void>>(async () => {});
   const readSentRef = useRef<Record<string, number>>({});
   const freshRef = useRef(false);
 
@@ -115,6 +123,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
     const s = socketRef.current;
     if (flushingRef.current || !s?.connected) return;
     flushingRef.current = true;
+    let retryLater = 0;
     try {
       const items = await outbox.list(me.id);
       outer: for (let item of items) {
@@ -142,7 +151,8 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
               dispatch({ type: 'PENDING_FAILED', clientId: item.clientId, channelId: item.channelId, error });
               continue outer;
             }
-            break outer; // mất mạng -> thử lại sau
+            retryLater = RETRY_DELAY_MS;
+            break outer; // mất mạng / lỗi 5xx -> thử lại sau
           }
         }
         // 2) gửi tin
@@ -157,23 +167,32 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
             attachmentIds: (item.attachments ?? []).map((a) => a.id),
           });
         } catch {
-          break; // hết thời gian chờ -> giữ trong outbox, thử lại khi kết nối lại
+          retryLater = RETRY_DELAY_MS; // hết thời gian chờ -> giữ trong outbox, tự thử lại
+          break;
         }
         if (ack.ok) {
           await outbox.remove(item.clientId);
           trackSeq([ack.message]);
           dispatch({ type: 'MESSAGES', messages: [ack.message], me: me.id, countUnread: false });
-        } else if (ack.code && PERMANENT_ERRORS.has(ack.code)) {
-          await outbox.put({ ...item, status: 'failed', error: ack.error });
-          dispatch({ type: 'PENDING_FAILED', clientId: item.clientId, channelId: item.channelId, error: ack.error });
+        } else if (ack.code && TRANSIENT_ERRORS.has(ack.code)) {
+          retryLater = ack.code === 'RATE_LIMITED' ? 15000 : RETRY_DELAY_MS;
+          break; // lỗi tạm thời: giữ nguyên "Đang gửi", tự gửi lại sau
         } else {
-          break;
+          // lỗi 4xx (hoặc ack lỗi không rõ mã): báo "Lỗi" + nút "Gửi lại"
+          const error = ack.error || 'Máy chủ từ chối tin nhắn';
+          await outbox.put({ ...item, status: 'failed', error });
+          dispatch({ type: 'PENDING_FAILED', clientId: item.clientId, channelId: item.channelId, error });
         }
       }
     } finally {
       flushingRef.current = false;
+      if (retryLater) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = setTimeout(() => void flushOutboxRef.current(), retryLater);
+      }
     }
   }, [me]);
+  flushOutboxRef.current = flushOutbox;
 
   /** Tải bù tin nhắn bị lỡ trong lúc mất kết nối. */
   const syncMissed = useCallback(async () => {
@@ -331,10 +350,22 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
       flushOutbox();
     });
     s.on('disconnect', () => dispatch({ type: 'CONNECTION', value: 'offline' }));
+    const myToken = tokenStore.get();
+    /** Tài khoản đăng nhập ở nơi khác -> đăng xuất phiên này. Nếu chính trình duyệt này vừa đăng nhập lại (token đã đổi) thì chỉ tải lại để dùng phiên mới */
+    const onReplaced = () => {
+      if (tokenStore.get() && tokenStore.get() !== myToken) {
+        location.reload();
+        return;
+      }
+      toast.push({ kind: 'warning', title: 'Tài khoản đã được đăng nhập ở nơi khác', body: 'Phiên này đã bị đăng xuất. Hãy đăng nhập lại nếu đó không phải bạn.', timeout: 10000 });
+      onUnauthorized();
+    };
     s.on('connect_error', (err: Error & { data?: { code?: string } }) => {
       dispatch({ type: 'CONNECTION', value: 'offline' });
-      if (err.data?.code === 'UNAUTHORIZED' || err.data?.code === 'LOCKED') onUnauthorized();
+      if (err.data?.code === 'SESSION_REPLACED') onReplaced();
+      else if (err.data?.code === 'UNAUTHORIZED' || err.data?.code === 'LOCKED') onUnauthorized();
     });
+    s.on('session:replaced', onReplaced);
     s.on('session:revoked', () => {
       toast.push({ kind: 'error', title: 'Tài khoản đã bị khoá', body: 'Vui lòng liên hệ quản trị viên.' });
       onUnauthorized();
@@ -352,7 +383,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
       dispatch({ type: 'MESSAGE_RECEIVED', channelId, userId, maxSeq });
     });
     s.on('message:updated', (m: Message) => dispatch({ type: 'UPDATED', message: m }));
-    s.on('channel:read', (st: ReadState) => dispatch({ type: 'READ', state: st }));
+    s.on('channel:read', (st: ReadState) => dispatch({ type: 'READ', state: st, me: me.id }));
     s.on('channel:new', ({ channelId }: { channelId: string }) => refreshChannel(channelId));
     s.on('channel:changed', ({ channelId }: { channelId: string }) => refreshChannel(channelId));
     s.on('channel:upsert', ({ channel }: { channel: Channel }) => dispatch({ type: 'CHANNEL_UPSERT', channel }));
@@ -567,12 +598,12 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
     s.timeout(5000)
       .emitWithAck('channel:read', { channelId, messageId })
       .then((ack: { ok: boolean } & ReadState) => {
-        if (ack.ok) dispatch({ type: 'READ', state: ack });
+        if (ack.ok) dispatch({ type: 'READ', state: ack, me: me.id });
       })
       .catch(() => {
         readSentRef.current[channelId] = 0;
       });
-  }, []);
+  }, [me.id]);
 
   const setTyping = useCallback((channelId: string, isTyping: boolean) => {
     socketRef.current?.volatile.emit('typing', { channelId, isTyping });

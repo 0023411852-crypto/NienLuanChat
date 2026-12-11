@@ -12,7 +12,7 @@ import NotificationSettings from '../settings/NotificationSettings';
 import Modal, { btn } from '../common/Modal';
 import EditChannelModal from '../channels/EditChannelModal';
 import EditChannelAvatarModal from '../channels/EditChannelAvatarModal';
-import { FolderIcon, HashIcon, MegaphoneIcon, PinIcon, SearchIcon, UploadIcon, UsersIcon, PencilIcon } from '../common/Icons';
+import { FolderIcon, HashIcon, MegaphoneIcon, PinIcon, SearchIcon, UploadIcon, UsersIcon, PencilIcon, ChevronLeftIcon } from '../common/Icons';
 
 function PinnedBar({ channel, onOpen }: { channel: Channel; onOpen: () => void }) {
   const { state, loadPins, jumpTo } = useChat();
@@ -45,7 +45,7 @@ function PinnedBar({ channel, onOpen }: { channel: Channel; onOpen: () => void }
 export default function ChannelView({
   channel, panel, onPanel, onSearch,
 }: { channel: Channel; panel: PanelTab | null; onPanel: (t: PanelTab | null) => void; onSearch: (channelId?: string) => void }) {
-  const { state, me, loadHistory, markRead, editMessage, deleteMessage, togglePin, jumpTo, retry, discard } = useChat();
+  const { state, me, selectChannel, loadHistory, markRead, editMessage, deleteMessage, togglePin, jumpTo, retry, discard } = useChat();
   const toast = useToast();
   const cm = state.messages[channel.id];
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -133,10 +133,13 @@ export default function ChannelView({
     <div className="relative flex min-h-0 flex-1">
       <section className="relative flex min-w-0 flex-1 flex-col bg-slate-50 dark:bg-[#18191a]" {...dragProps}>
         <header className="flex min-h-[68px] items-center gap-2 border-b border-slate-200 bg-white px-4 py-2 sm:gap-3 sm:px-6 sm:py-3 dark:border-slate-800 dark:bg-[#202124]">
+          <button onClick={() => selectChannel(null)} title="Quay lại" className="-ml-2 rounded-lg p-1 text-slate-500 hover:bg-slate-100 md:hidden dark:hover:bg-slate-800">
+            <ChevronLeftIcon className="h-6 w-6" />
+          </button>
           {peer ? (
             <Avatar id={peer.id} name={peer.name} src={peer.avatar} size={40} online={!!state.online[peer.id]} />
           ) : channel.avatar ? (
-            <Avatar id={channel.id} name={channel.name} src={`/api/channel-avatars/${channel.id}`} size={40} />
+            <Avatar id={channel.id} name={channel.name} src={channel.avatar} size={40} />
           ) : (
             <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${channel.type === 'ANNOUNCEMENT' ? 'bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-300' : channel.type === 'COMMUNITY' ? 'bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300' : 'bg-sky-100 text-sky-600 dark:bg-sky-950/60 dark:text-sky-300'}`}>
               {channel.type === 'ANNOUNCEMENT' ? <MegaphoneIcon /> : channel.type === 'COMMUNITY' ? <UsersIcon /> : <HashIcon />}
@@ -210,7 +213,7 @@ export default function ChannelView({
         )}
       </section>
       {panel && (
-        <div className="flex h-full w-80 shrink-0">
+        <div className="absolute inset-y-0 right-0 z-40 flex h-full w-[min(20rem,100%)] shrink-0 bg-white shadow-2xl dark:bg-[#1f2023] lg:static lg:w-80 lg:shadow-none">
           <RightPanel channel={channel} tab={panel} onTab={onPanel} onClose={() => onPanel(null)} />
         </div>
       )}

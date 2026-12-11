@@ -80,6 +80,12 @@ async function main() {
     const found = (r.data.results || []).some((x: any) => (x.message?.id ?? x.id) === sent.message.id);
     assert(found, `tìm "${q}" phải ra tin "${marker}"`);
   }
+  // Giao diện SearchModal đọc trực tiếp m.id / m.sender.id / m.channel.* -> mỗi kết quả phải có đủ (lỗi cũ làm ô tìm kiếm sập)
+  const shape = await api(`/api/search/messages?q=${encodeURIComponent('lap trinh web')}&channelId=${cls.id}`, gv.token);
+  const first = shape.data.results[0];
+  assert(first && first.id && first.sender?.id && first.channel?.id && first.channel.name, 'kết quả tìm kiếm phải có id, sender, channel');
+  assert(shape.data.results.every((x: any) => x.channelId === cls.id), 'lọc theo channelId phải chỉ trả tin của kênh đó');
+  ok('Kết quả tìm kiếm có đủ id/sender/channel cho giao diện và bộ lọc theo kênh hoạt động');
   ok('Tìm tin nhắn không phân biệt dấu và hoa/thường: "de cuong", "ĐỀ CƯƠNG", "lap trinh web" đều ra "Đề cương ... Lập trình web"');
   const none = await api(`/api/search/messages?q=${encodeURIComponent('khong-ton-tai-' + Date.now())}`, gv.token);
   assert.strictEqual((none.data.results || []).length, 0);
@@ -159,6 +165,22 @@ async function main() {
   tabB.close(); await sleep(600);
   assert(!(await onlineIds()).includes(sv.user.id), 'đóng hết kết nối thì ngoại tuyến');
   ok('Online với nhiều tab: đóng 1 tab vẫn online, đóng hết mới ngoại tuyến');
+
+  // 5) Một tài khoản chỉ một phiên: đăng nhập nơi khác thì phiên cũ bị đá ra
+  const old = await login('sv05@khoachat.edu.vn', 'SinhVien@123');
+  const oldSock = await connect(old.token);
+  let kicked = false; oldSock.on('session:replaced', () => { kicked = true; });
+  assert.strictEqual((await api('/api/auth/me', old.token)).status, 200, 'phiên đầu phải hợp lệ');
+  const fresh = await login('sv05@khoachat.edu.vn', 'SinhVien@123');
+  const freshSock = await connect(fresh.token); // phiên mới kết nối ngay, không được bị đá nhầm
+  await sleep(800);
+  assert(kicked, 'phiên cũ phải nhận sự kiện session:replaced');
+  const oldMe = await api('/api/auth/me', old.token);
+  assert(oldMe.status === 401 && oldMe.data.code === 'SESSION_REPLACED', 'token cũ phải bị từ chối với SESSION_REPLACED');
+  assert.strictEqual((await api('/api/auth/me', fresh.token)).status, 200, 'phiên mới vẫn hợp lệ');
+  assert(freshSock.connected, 'kết nối realtime của phiên mới phải còn sống');
+  oldSock.close(); freshSock.close();
+  ok('Đăng nhập nơi khác thì phiên cũ bị đăng xuất, phiên mới dùng bình thường');
 
   fake.close(); gvSock.close();
   console.log(`\n🎉 ${passed}/${passed} test đạt`);

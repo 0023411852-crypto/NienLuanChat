@@ -2,6 +2,7 @@
 import { app, server } from './core/context';
 import { PORT } from './config';
 import { ensureUnaccent } from './services/search';
+import { backfillContentSearch } from './db/prisma';
 import authRoutes from './routes/auth';
 import channelsRoutes from './routes/channels';
 import messagesRoutes from './routes/messages';
@@ -36,6 +37,6 @@ app.use(moderationRoutes);
 app.use(invitesRoutes);
 app.use(uploadsRoutes);
 
-ensureUnaccent().finally(() => server.listen(PORT, () => {
+ensureUnaccent().then(() => backfillContentSearch()).catch((e) => console.error('backfill', e)).finally(() => server.listen(PORT, () => {
   console.log(`🚀 KhoaChat Server đang chạy tại cổng http://localhost:${PORT}`);
 }));

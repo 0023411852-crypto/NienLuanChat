@@ -494,7 +494,9 @@ async function login(email: string, password = 'SinhVien@123') {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${sv1.token}` },
     });
-    assert(disbandRes.status === 409, '80. Chặn giải tán kênh cộng đồng còn lịch sử tin nhắn (409)');
+    assert(disbandRes.ok, '80. Chủ nhóm giải tán được nhóm cộng đồng dù còn tin nhắn (xoá vĩnh viễn)');
+    const afterDisband = await request(`/api/channels/${comId}`, { headers: { Authorization: `Bearer ${sv1.token}` } });
+    assert(afterDisband.status === 404 || afterDisband.status === 403, '80b. Nhóm đã giải tán không còn truy cập được');
 
     // Tính năng mở rộng: Preset SVG, Đổi Avatar
     console.log('\n--- KHỐI 8: Tính năng Mở rộng & Đa phương tiện (Cases 81-92) ---');

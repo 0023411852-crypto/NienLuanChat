@@ -35,6 +35,12 @@ export default function App() {
     registerSW();
   }, []);
 
+  // Tài khoản đăng nhập ở nơi khác (API trả SESSION_REPLACED) -> về màn hình đăng nhập
+  useEffect(() => {
+    window.addEventListener('khoachat:session-replaced', clearSession);
+    return () => window.removeEventListener('khoachat:session-replaced', clearSession);
+  }, [clearSession]);
+
   useEffect(() => {
     const onUserUpdated = (event: Event) => {
       const user = (event as CustomEvent<User>).detail;

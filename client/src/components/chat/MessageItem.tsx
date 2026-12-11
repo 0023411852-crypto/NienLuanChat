@@ -29,7 +29,7 @@ function StatusBadge({ m }: { m: UiMessage }) {
       </span>
     );
   if (m.status === 'failed')
-    return <span className="inline-flex items-center gap-1 text-rose-500" title={m.error}><AlertIcon /> Gửi thất bại{m.error ? `: ${m.error}` : ''}</span>;
+    return <span className="inline-flex items-center gap-1 text-rose-500" title={m.error}><AlertIcon /> Lỗi{m.error ? `: ${m.error}` : ''}</span>;
 
   // Đã có người nhận/xem (bất kỳ ai khác người gửi đã đọc)
   const isReceived = (m.ackUserIds || []).some((id) => id !== m.senderId);
@@ -285,7 +285,7 @@ function MessageItem({
             <StatusBadge m={m} />
             {m.status === 'failed' && (
               <>
-                <button onClick={() => actions.onRetry(m)} className="font-semibold text-indigo-600 hover:underline">Thử lại</button>
+                <button onClick={() => actions.onRetry(m)} className="font-semibold text-indigo-600 hover:underline">Gửi lại</button>
                 <button onClick={() => actions.onDiscard(m)} className="text-slate-500 hover:underline">Xoá</button>
               </>
             )}

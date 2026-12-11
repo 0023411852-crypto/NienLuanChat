@@ -9,7 +9,7 @@ import path from 'path';
 import * as webpush from 'web-push';
 import { prisma } from '../db/prisma';
 import { onlineUsers } from '../state/presence';
-import { mutedMembers } from '../state/moderation';
+import { bannedUserIds } from './moderation';
 
 const VAPID_FILE = path.join(__dirname, '..', '..', '.vapid.json');
 
@@ -74,13 +74,14 @@ export async function pushNewMessage(message: any, channel: { id: string; type: 
       where: { channelId: channel.id, userId: { not: message.senderId } },
       select: { userId: true, notifyLevel: true },
     });
+    const banned = await bannedUserIds(channel.id);
     const mentioned = new Set<string>((message.mentions || []).map((m: any) => m.id));
     const preview = message.deletedAt ? '' : String(message.content || '').trim() || (message.attachments?.length ? '📎 Tệp đính kèm' : '');
     const title = channel.type === 'DIRECT' ? message.sender?.name : `${message.sender?.name} · ${channel.name}`;
 
     for (const m of members) {
       if (onlineUsers.has(m.userId)) continue; // đang online: đã nhận qua socket / thông báo trong ứng dụng
-      if (mutedMembers.has(`${channel.id}:${m.userId}`)) continue;
+      if (banned.has(m.userId)) continue;
       const isMentioned = mentioned.has(m.userId) || message.mentionAll;
       const wants =
         m.notifyLevel === 'ALL' ||

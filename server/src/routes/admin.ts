@@ -1,10 +1,11 @@
+import fs from 'fs';
 /** Quản trị: thống kê, người dùng, kênh, thành viên */
 import { Router } from 'express';
 import { io } from '../core/context';
 import { prisma } from '../db/prisma';
 import { AuthenticatedRequest, hashPassword, requireAuth } from '../middleware/auth';
 import { getFormattedChannel } from '../services/channels';
-import { channelChatLocked, mutedMembers, saveModerationData } from '../state/moderation';
+import { bannedUserIds } from '../services/moderation';
 import { onlineUsers } from '../state/presence';
 import { containsFilter } from '../services/search';
 
@@ -64,15 +65,17 @@ router.get('/api/admin/stats', requireAuth, async (req: AuthenticatedRequest, re
       select: { createdAt: true, channelId: true },
     });
 
+    // Khoá ngày theo GIỜ ĐỊA PHƯƠNG (toISOString dùng UTC nên lệch 1 ngày ở UTC+7)
+    const localDay = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const dayMap: Record<string, number> = {};
     for (let i = 0; i < 7; i++) {
       const d = new Date(sevenDaysAgo);
       d.setDate(d.getDate() + i);
-      const dayStr = d.toISOString().slice(0, 10);
-      dayMap[dayStr] = 0;
+      dayMap[localDay(d)] = 0;
     }
     recentMessages.forEach((m) => {
-      const dayStr = m.createdAt.toISOString().slice(0, 10);
+      const dayStr = localDay(m.createdAt);
       if (dayMap[dayStr] !== undefined) dayMap[dayStr]++;
     });
     const messagesPerDay = Object.entries(dayMap).map(([day, count]) => ({ day, count }));
@@ -409,19 +412,14 @@ router.delete('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedR
     });
   }
 
-  const messageCount = await prisma.message.count({ where: { channelId: channel.id } });
-  if (messageCount > 0) {
-    return res.status(409).json({ error: 'Kênh còn tin nhắn, hãy dùng lưu trữ (archive) thay vì xóa' });
-  }
-
-  // Xoá cấu hình cấm chat của kênh nếu có
-  channelChatLocked.delete(channel.id);
-  for (const k of Array.from(mutedMembers)) {
-    if (k.startsWith(`${channel.id}:`)) mutedMembers.delete(k);
-  }
-  saveModerationData();
+  // Giải tán = xoá vĩnh viễn kênh cùng tin nhắn (các bảng liên quan xoá theo cascade). Giao diện đã hỏi xác nhận.
+  const files = await prisma.attachment.findMany({ where: { channelId: channel.id }, select: { path: true } });
 
   await prisma.channel.delete({ where: { id: req.params.id } });
+  // Dọn tệp đính kèm trên đĩa (không để lỗi xoá tệp làm hỏng việc giải tán)
+  for (const f of files) {
+    try { fs.unlinkSync(f.path); } catch { /* đã mất hoặc không có quyền */ }
+  }
   io.to(`channel:${req.params.id}`).emit('channel:removed', { channelId: req.params.id });
   io.emit('channel:removed', { channelId: req.params.id });
   res.json({ ok: true });
@@ -468,6 +466,7 @@ router.get('/api/admin/channels/:id/members', requireAuth, async (req: Authentic
     return res.status(403).json({ error: 'Bạn không có quyền xem hoặc quản lý thành viên kênh này' });
   }
 
+  const banned = await bannedUserIds(channel.id);
   const members = channel.members.map((m) => ({
     id: m.user.id,
     name: m.user.name,
@@ -477,7 +476,7 @@ router.get('/api/admin/channels/:id/members', requireAuth, async (req: Authentic
     avatar: m.user.avatar,
     locked: m.user.locked,
     memberRole: m.role,
-    isMuted: mutedMembers.has(`${channel.id}:${m.user.id}`),
+    isMuted: banned.has(m.user.id),
   }));
 
   res.json({
@@ -487,7 +486,7 @@ router.get('/api/admin/channels/:id/members', requireAuth, async (req: Authentic
       courseCode: channel.courseCode,
       type: channel.type,
       createdById: null,
-      isChannelLocked: channelChatLocked.has(channel.id),
+      isChannelLocked: channel.chatLocked,
       canManage,
     },
     members,

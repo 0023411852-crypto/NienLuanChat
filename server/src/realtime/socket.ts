@@ -1,12 +1,12 @@
 /** Socket.IO: xác thực handshake, phòng, tin nhắn realtime, đang soạn, presence */
 import { Socket } from 'socket.io';
 import { io } from '../core/context';
-import { prisma } from '../db/prisma';
+import { prisma, nextSeq } from '../db/prisma';
 import { consumeMessageRateLimit } from '../lib/rateLimit';
-import { AuthUser, verifyToken } from '../middleware/auth';
+import { AuthUser, isSessionCurrent, verifyToken } from '../middleware/auth';
 import { checkChannelAccess, formatMessage } from '../services/channels';
-import { getDeliveredSeq, setDeliveredSeq } from '../state/delivered';
-import { channelChatLocked, mutedMembers } from '../state/moderation';
+import { getDeliveredSeq, setDeliveredSeq, setDeliveredSeqMany } from '../services/delivery';
+import { isBanned, isChatLocked } from '../services/moderation';
 import { onlineUsers } from '../state/presence';
 import { pushNewMessage } from '../services/push';
 
@@ -14,11 +14,21 @@ import { pushNewMessage } from '../services/push';
 // 3. SOCKET.IO REALTIME
 // ==========================================
 
-io.use((socket: Socket, next) => {
+io.use(async (socket: Socket, next) => {
   const token = socket.handshake.auth.token;
   if (!token) return next(new Error('Chưa xác thực'));
   const user = verifyToken(token);
   if (!user) return next(new Error('Token không hợp lệ'));
+  try {
+    const row = await prisma.user.findUnique({ where: { id: user.id }, select: { sessionId: true } });
+    if (!row || !isSessionCurrent(row.sessionId, user.sid)) {
+      const err: any = new Error('Tài khoản đã được đăng nhập ở nơi khác');
+      err.data = { code: 'SESSION_REPLACED' };
+      return next(err);
+    }
+  } catch {
+    return next(new Error('Không xác thực được phiên'));
+  }
   (socket as any).user = user;
   next();
 });
@@ -45,8 +55,8 @@ io.on('connection', (socket: Socket) => {
             orderBy: { seq: 'desc' },
             select: { seq: true },
           });
-          if (latestMsg && latestMsg.seq > getDeliveredSeq(m.channelId, user.id)) {
-            setDeliveredSeq(m.channelId, user.id, latestMsg.seq);
+          if (latestMsg && latestMsg.seq > (await getDeliveredSeq(m.channelId, user.id))) {
+            await setDeliveredSeq(m.channelId, user.id, latestMsg.seq);
             io.to(`channel:${m.channelId}`).emit('message:received', {
               channelId: m.channelId,
               userId: user.id,
@@ -68,7 +78,7 @@ io.on('connection', (socket: Socket) => {
   socket.on('message:send', async (data, ack) => {
     try {
       const { channelId, clientId, content, replyToId, attachmentIds, mentionIds } = data;
-      if (!channelId) return ack?.({ ok: false, error: 'Thiếu channelId' });
+      if (!channelId) return ack?.({ ok: false, error: 'Thiếu channelId', code: 'BAD_REQUEST' });
 
       // Chống gửi trùng lặp theo clientId (Idempotency)
       if (clientId) {
@@ -88,7 +98,7 @@ io.on('connection', (socket: Socket) => {
 
       // Kiểm tra quyền thành viên và vai trò trong kênh tập trung (RBAC)
       const access = await checkChannelAccess(channelId, user.id, user.role);
-      if (!access.channel) return ack?.({ ok: false, error: 'Kênh không tồn tại' });
+      if (!access.channel) return ack?.({ ok: false, error: 'Kênh không tồn tại', code: 'NOT_FOUND' });
 
       if (!access.canPost) {
         let errMsg = 'Bạn không có quyền gửi tin trong kênh này';
@@ -96,9 +106,9 @@ io.on('connection', (socket: Socket) => {
           errMsg = 'Kênh đã được lưu trữ, chỉ có thể đọc';
         } else if (access.channel.type === 'ANNOUNCEMENT' && user.role === 'STUDENT') {
           errMsg = 'Chỉ giảng viên/quản trị viên mới được đăng thông báo';
-        } else if (mutedMembers.has(`${channelId}:${user.id}`)) {
+        } else if (await isBanned(channelId, user.id)) {
           errMsg = 'Bạn đã bị cấm chat trong nhóm này';
-        } else if (channelChatLocked.has(channelId)) {
+        } else if (await isChatLocked(channelId)) {
           errMsg = 'Nhóm đang bật chế độ cấm chat, chỉ quản lý mới được gửi tin';
         }
         return ack?.({ ok: false, error: errMsg, code: 'FORBIDDEN' });
@@ -122,8 +132,10 @@ io.on('connection', (socket: Socket) => {
 
       // Tạo tin nhắn + liên kết file + @mention trong một transaction để đảm bảo toàn vẹn dữ liệu
       const msg = await prisma.$transaction(async (tx) => {
+        const seq = await nextSeq(tx, channelId); // cùng transaction với việc lưu tin
         const created = await tx.message.create({
           data: {
+            seq,
             clientId,
             channelId,
             senderId: user.id,
@@ -190,7 +202,7 @@ io.on('connection', (socket: Socket) => {
         .filter((uid) => uid !== user.id && onlineUsers.has(uid));
 
       // Những người đang online nhận được tin nhắn ngay lập tức qua socket -> đánh dấu 2 dấu tích
-      onlineRecipients.forEach((uid) => setDeliveredSeq(channelId, uid, msg.seq));
+      await setDeliveredSeqMany(channelId, onlineRecipients, msg.seq);
 
       const ackUserIds = [user.id, ...onlineRecipients];
 
@@ -202,7 +214,7 @@ io.on('connection', (socket: Socket) => {
       void pushNewMessage(formatted, access.channel); // Web Push cho người đang offline
       ack?.({ ok: true, message: formatted });
     } catch (err: any) {
-      ack?.({ ok: false, error: err.message || 'Lỗi gửi tin' });
+      ack?.({ ok: false, error: 'Máy chủ đang gặp lỗi, thử lại sau', code: 'SERVER_ERROR' });
     }
   });
 
@@ -342,9 +354,9 @@ io.on('connection', (socket: Socket) => {
   });
 
   // 5b. Xác nhận đã nhận tin nhắn qua socket (cập nhật 2 dấu tích realtime)
-  socket.on('message:received', ({ channelId, maxSeq }: { channelId: string; maxSeq: number }) => {
+  socket.on('message:received', async ({ channelId, maxSeq }: { channelId: string; maxSeq: number }) => {
     if (!channelId || !maxSeq) return;
-    setDeliveredSeq(channelId, user.id, maxSeq);
+    await setDeliveredSeq(channelId, user.id, maxSeq);
 
     io.to(`channel:${channelId}`).emit('message:received', {
       channelId,
@@ -358,7 +370,7 @@ io.on('connection', (socket: Socket) => {
     try {
       const channelId = data?.channelId;
       const messageId = data?.messageId;
-      if (!channelId) return ack?.({ ok: false, error: 'Thiếu channelId' });
+      if (!channelId) return ack?.({ ok: false, error: 'Thiếu channelId', code: 'BAD_REQUEST' });
 
       const access = await checkChannelAccess(channelId, user.id, user.role);
       if (!access.channel) return ack?.({ ok: false, error: 'Kênh không tồn tại' });
@@ -391,7 +403,7 @@ io.on('connection', (socket: Socket) => {
       const effectiveMessageId = currentMember?.lastReadSeq === lastSeq
         ? currentMember.lastReadMessageId
         : null;
-      setDeliveredSeq(channelId, user.id, lastSeq);
+      await setDeliveredSeq(channelId, user.id, lastSeq);
 
       const st = { channelId, messageId: effectiveMessageId || null, seq: lastSeq, userId: user.id, at: new Date().toISOString() };
       io.to(`channel:${channelId}`).emit('channel:read', st);

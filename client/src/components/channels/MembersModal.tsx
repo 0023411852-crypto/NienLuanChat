@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { api } from '../../lib/api';
 import { copyToClipboard, roleLabel } from '../../lib/format';
 import { useChat } from '../../state/ChatContext';
@@ -37,7 +38,7 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
         setInviteActive(r.active);
         if (r.url) {
           setInviteUrl(r.url);
-          setInviteQr(`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(r.url)}`);
+          QRCode.toDataURL(r.url, { width: 220, margin: 1 }).then(setInviteQr).catch(() => setInviteQr(''));
         }
       }
     }).catch(() => {});
@@ -85,7 +86,7 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
     try {
       const r = await api<{ url: string }>(`/api/admin/channels/${channelId}/invite`, { method: 'POST', json: {} });
       setInviteUrl(r.url);
-      setInviteQr(`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(r.url)}`);
+      QRCode.toDataURL(r.url, { width: 220, margin: 1 }).then(setInviteQr).catch(() => setInviteQr(''));
       setInviteActive(true);
     } catch (e) {
       toast.push({ kind: 'error', title: (e as Error).message });
@@ -151,7 +152,7 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
     <Modal title={data ? `Thành viên · ${data.channel.courseCode ? `${data.channel.courseCode} ` : ''}${data.channel.name}` : 'Thành viên'} onClose={onClose} width="max-w-3xl">
       <div className="grid gap-6 md:grid-cols-5">
         <div className="md:col-span-3">
-          <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-sm font-semibold text-slate-700">{data?.members.length ?? 0} thành viên</h4>
             <div className="flex items-center gap-2">
               {data && (data.channel.type === 'CLASS' || data.channel.type === 'COMMUNITY') && canManage && (
@@ -172,9 +173,9 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
           </div>
           <ul className="scroll-thin max-h-[50vh] space-y-1 overflow-y-auto pr-1" data-members-list>
             {shown.map((u) => (
-              <li key={u.id} className="flex items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-slate-50">
+              <li key={u.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-2 py-1.5 hover:bg-slate-50">
                 <Avatar id={u.id} name={u.name} src={u.avatar} size={30} />
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-32">
                   <p className={`truncate text-sm ${u.locked ? 'text-slate-400 line-through' : ''}`}>
                     {u.name}
                     {u.isMuted && <span className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">Đã cấm chat</span>}

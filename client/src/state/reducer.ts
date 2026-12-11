@@ -52,7 +52,7 @@ export type Action =
   | { type: 'PENDING_PROGRESS'; clientId: string; channelId: string; progress: number }
   | { type: 'PENDING_FAILED'; clientId: string; channelId: string; error: string }
   | { type: 'PENDING_REMOVE'; clientId: string; channelId: string }
-  | { type: 'READ'; state: ReadState }
+  | { type: 'READ'; state: ReadState; me?: string }
   | { type: 'MESSAGE_RECEIVED'; channelId: string; userId: string; maxSeq: number }
   | { type: 'PRESENCE_INIT'; online: string[] }
   | { type: 'PRESENCE'; userId: string; online: boolean; lastSeenAt?: string }
@@ -335,7 +335,16 @@ export function reducer(state: ChatState, action: Action): ChatState {
         }
       }
 
-      if (!ch || action.state.lastReadSeq < ch.lastReadSeq) return { ...state, messages };
+      // Server gửi { seq, at, messageId, userId }; chỉ áp vào bộ đếm chưa đọc khi là chính mình đọc
+      const readSeq = (action.state as any).lastReadSeq ?? (action.state as any).seq;
+      const isMine = !action.me || !action.state.userId || action.state.userId === action.me;
+      if (!ch || !isMine || typeof readSeq !== 'number' || readSeq < ch.lastReadSeq) return { ...state, messages };
+      // Tin mới hơn mốc đã đọc (đến trong lúc ack còn bay) vẫn phải tính là chưa đọc
+      const lastSeq = ch.lastMessage?.seq ?? 0;
+      const stillUnread = ch.lastMessage && lastSeq > readSeq && ch.lastMessage.senderId !== action.me;
+      const unreadCount = readSeq >= lastSeq ? 0 : (typeof action.state.unreadCount === 'number'
+        ? action.state.unreadCount
+        : Math.max(stillUnread ? 1 : 0, ch.unreadCount - Math.max(0, readSeq - ch.lastReadSeq)));
       return {
         ...state,
         messages,
@@ -343,11 +352,11 @@ export function reducer(state: ChatState, action: Action): ChatState {
           ...state.channels,
           [ch.id]: {
             ...ch,
-            lastReadSeq: action.state.lastReadSeq,
-            lastReadMessageId: action.state.lastReadMessageId,
-            lastReadAt: action.state.lastReadAt,
-            unreadCount: action.state.unreadCount,
-            mentionCount: action.state.mentionCount ?? 0,
+            lastReadSeq: readSeq,
+            lastReadMessageId: action.state.lastReadMessageId ?? ch.lastReadMessageId,
+            lastReadAt: (action.state as any).lastReadAt ?? (action.state as any).at ?? ch.lastReadAt,
+            unreadCount,
+            mentionCount: readSeq >= lastSeq ? 0 : (action.state.mentionCount ?? ch.mentionCount),
           },
         },
       };

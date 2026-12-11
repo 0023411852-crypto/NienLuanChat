@@ -1,12 +1,13 @@
 /** Đăng ký / đăng nhập / đăng xuất / ảnh đại diện người dùng */
 import { Router } from 'express';
+import { randomUUID } from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { io } from '../core/context';
 import { prisma } from '../db/prisma';
 import { checkLoginRateLimit, clearFailedLogin, recordFailedLogin } from '../lib/rateLimit';
 import { avatarUpload, checkAvatarMagicBytes } from '../lib/uploads';
-import { AuthenticatedRequest, comparePassword, hashPassword, requireAuth, signToken } from '../middleware/auth';
+import { AuthenticatedRequest, comparePassword, hashPassword, requireAuth, setAuthCookie, clearAuthCookie, signToken } from '../middleware/auth';
 
 const router = Router();
 
@@ -37,7 +38,18 @@ router.post('/api/auth/login', async (req, res) => {
 
   clearFailedLogin(rateLimitKey);
 
-  const token = signToken(user);
+  // Một tài khoản chỉ có một phiên: đổi mã phiên rồi báo + ngắt các kết nối realtime của phiên cũ
+  const sid = randomUUID();
+  await prisma.user.update({ where: { id: user.id }, data: { sessionId: sid } });
+  if (user.sessionId) {
+    // Chỉ đá các kết nối ĐANG có lúc này; kết nối của phiên mới (mở ngay sau khi đăng nhập) không được bị ảnh hưởng
+    const stale = await io.in(`user:${user.id}`).fetchSockets();
+    for (const sk of stale) sk.emit('session:replaced');
+    setTimeout(() => stale.forEach((sk) => sk.disconnect(true)), 300);
+  }
+
+  const token = signToken(user, sid);
+  setAuthCookie(res, token);
   res.json({
     token,
     user: {
@@ -57,10 +69,14 @@ router.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res) =
     select: { id: true, email: true, name: true, role: true, avatar: true, studentCode: true, locked: true },
   });
   if (!user || user.locked) return res.status(401).json({ error: 'Tài khoản không hợp lệ hoặc đã bị khoá' });
+  // Phiên đã đăng nhập từ trước (chưa có cookie): bổ sung cookie để ảnh / tệp đính kèm tải được
+  const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : undefined;
+  if (bearer) setAuthCookie(res, bearer);
   res.json({ user });
 });
 
 router.post('/api/auth/logout', (_req, res) => {
+  clearAuthCookie(res);
   res.json({ ok: true });
 });
 
@@ -96,6 +112,7 @@ router.post('/api/auth/register', async (req, res) => {
   }
 
   const token = signToken(user);
+  setAuthCookie(res, token);
   res.json({
     token,
     user: {

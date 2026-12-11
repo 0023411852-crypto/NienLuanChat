@@ -71,35 +71,43 @@ router.get('/api/search', requireAuth, async (req: AuthenticatedRequest, res) =>
   });
 });
 
-// Tìm kiếm tin nhắn
+// Tìm kiếm tin nhắn (giao diện SearchModal): mỗi kết quả là tin nhắn + kênh chứa nó.
+// Giữ thêm trường `message`/`highlights` để tương thích với /api/search và các bài test.
 router.get('/api/search/messages', requireAuth, async (req: AuthenticatedRequest, res) => {
-  const q = (req.query.q as string || '').trim();
-  if (!q) return res.json({ results: [], total: 0 });
+  const q = ((req.query.q as string) || '').trim();
+  const channelId = (req.query.channelId as string) || undefined;
+  const senderId = (req.query.senderId as string) || undefined;
+  const hasFile = req.query.hasFile === '1' || req.query.hasFile === 'true';
+  if (!q && !senderId && !hasFile) return res.json({ results: [], total: 0 });
 
   const userId = req.user!.id;
+  const isAdmin = req.user!.role === 'ADMIN';
   const myMemberships = await prisma.channelMember.findMany({
     where: { userId },
     select: { channelId: true, clearedSeq: true },
   });
   const chIds = myMemberships.map((m) => m.channelId);
+  if (channelId && !isAdmin && !chIds.includes(channelId)) {
+    return res.status(403).json({ error: 'Bạn không có quyền tìm kiếm trong kênh này' });
+  }
   // Không trả về tin đã 'xoá đoạn chat' phía mình
   const notCleared = { OR: myMemberships.map((m) => ({ channelId: m.channelId, seq: { gt: m.clearedSeq } })) };
 
-  const where: any = {
-    ...(await containsFilter('Message', 'content', q)),
-    deletedAt: null,
-  };
-  if (req.user!.role !== 'ADMIN') {
-    where.channelId = { in: chIds };
-  }
-  if (req.user!.role !== 'ADMIN') where.AND = [notCleared];
+  const where: any = { deletedAt: null };
+  if (q) Object.assign(where, await containsFilter('Message', 'content', q));
+  if (channelId) where.channelId = channelId;
+  else if (!isAdmin) where.channelId = { in: chIds };
+  if (senderId) where.senderId = senderId;
+  if (hasFile) where.attachments = { some: {} };
+  if (!isAdmin) where.AND = [notCleared];
 
   const messages = await prisma.message.findMany({
     where,
-    take: 30,
+    take: Math.min(Number(req.query.limit) || 30, 100),
     orderBy: { createdAt: 'desc' },
     include: {
       sender: true,
+      channel: { select: { id: true, name: true, type: true, courseCode: true } },
       attachments: true,
       replyTo: { include: { sender: true, attachments: true } },
       mentions: { include: { user: true } },
@@ -107,10 +115,10 @@ router.get('/api/search/messages', requireAuth, async (req: AuthenticatedRequest
   });
 
   res.json({
-    results: messages.map((m) => ({
-      message: formatMessage(m),
-      highlights: [q],
-    })),
+    results: messages.map((m) => {
+      const message = formatMessage(m);
+      return { ...message, channel: m.channel, message, highlights: q ? [q] : [] };
+    }),
     total: messages.length,
   });
 });

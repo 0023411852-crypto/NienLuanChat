@@ -226,10 +226,11 @@ NienLuanChat-clone/
 │       │   ├── auth.ts, channels.ts, messages.ts, files.ts, channelAvatars.ts
 │       │   ├── contacts.ts, sync.ts, search.ts, push.ts
 │       │   └── admin.ts, moderation.ts, invites.ts, uploads.ts
-│       ├── services/             # nghiệp vụ dùng chung: channels.ts (định dạng + quyền), direct.ts (kênh 1-1)
+│       ├── services/             # nghiệp vụ dùng chung: channels.ts (định dạng + quyền), direct.ts (kênh 1-1),
+│       │                         #   moderation.ts (cấm/khoá chat), delivery.ts (đã nhận), search.ts, push.ts
 │       ├── realtime/socket.ts    # Socket.IO: handshake, phòng, tin nhắn, đang soạn, presence
-│       ├── state/                # trạng thái trong bộ nhớ / file: moderation, delivered, invites, presence
-│       └── lib/                  # uploads.ts (multer, magic bytes), rateLimit.ts
+│       ├── state/                # chỉ còn presence (ai đang online - dữ liệu tạm, tự dựng lại khi kết nối)
+│       └── lib/                  # uploads.ts (multer, magic bytes), rateLimit.ts, text.ts (bỏ dấu tiếng Việt)
 └── client/
     ├── index.html, vite.config.ts, tailwind.config.js
     ├── public/                   # sw.js (nhận Web Push), logo.svg
@@ -256,13 +257,17 @@ NienLuanChat-clone/
 ### Cơ sở dữ liệu (Prisma - 7 Models)
 
 - `User` — `role` (STUDENT / LECTURER / ADMIN), `email`, `name`, `password` (bcrypt), `avatar`, `studentCode`, `locked`, `lastSeenAt`.
-- `Channel` — `type` (CLASS / ANNOUNCEMENT / DIRECT / COMMUNITY), `name`, `courseCode`, `description`, `archived`, `lastSeq` (bộ đếm seq của kênh), `dmKey` (UNIQUE, "idNhỏ:idLớn" của kênh 1-1 để chống trùng) (DM 1-1 được truy vấn quan hệ qua `ChannelMember` không cần trường dư thừa).
-- `ChannelMember` — `role` (OWNER / MODERATOR / MEMBER), `lastReadSeq` (tiến độ đọc tự động cập nhật khi xem kênh), `lastReadMessageId`, `lastReadAt`, `notifyLevel` (DEFAULT / ALL / MENTIONS / NONE).
-- `Message` — `seq` (số thứ tự **riêng từng kênh** 1, 2, 3..., cấp bằng cách tăng nguyên tử `Channel.lastSeq`; `UNIQUE(channelId, seq)`; dùng để phân trang & tải bù), `mentionAll` (tin có @all), `clientId` (unique, chống gửi trùng), `content`, `type`, `replyToId`, `pinned`/`pinnedAt`/`pinnedById`, `createdAt`, `editedAt`, `deletedAt`.
+- `Channel` — `type` (CLASS / ANNOUNCEMENT / DIRECT / COMMUNITY), `name`, `courseCode`, `description`, `archived`, `lastSeq` (bộ đếm seq của kênh), `chatLocked` (khoá chat cả nhóm), `dmKey` (UNIQUE, "idNhỏ:idLớn" của kênh 1-1 để chống trùng) (DM 1-1 được truy vấn quan hệ qua `ChannelMember` không cần trường dư thừa).
+- `ChannelMember` — `role` (OWNER / MODERATOR / MEMBER), `lastReadSeq` (tiến độ đọc tự động cập nhật khi xem kênh), `lastDeliveredSeq` (tin cuối đã NHẬN — 2 dấu tích; chỉ tăng nhờ `GREATEST`), `clearedSeq`, `lastReadMessageId`, `lastReadAt`, `notifyLevel` (DEFAULT / ALL / MENTIONS / NONE).
+- `Message` — `seq` (số thứ tự **riêng từng kênh** 1, 2, 3..., cấp bằng cách tăng nguyên tử `Channel.lastSeq` **trong cùng transaction với việc lưu tin** (lỗi thì rollback, seq không nhảy cóc); `UNIQUE(channelId, seq)`; dùng để phân trang & tải bù), `mentionAll` (tin có @all), `clientId` (unique, chống gửi trùng), `content`, `contentSearch` (nội dung đã bỏ dấu + chữ thường, dùng để tìm không dấu), `type`, `replyToId`, `pinned`/`pinnedAt`/`pinnedById`, `createdAt`, `editedAt`, `deletedAt`.
 - `Attachment` — `channelId` (kiểm quyền tải tệp), `messageId`, `uploaderId`, `filename`, `mime`, `size` (tối đa 20MB), `isImage`, `path`, `url`.
 - `Mention` — tin nhắn ↔ người dùng được nhắc tên; khi nhắc `@all`, hệ thống tự động sinh liên kết mention cho toàn bộ thành viên kênh để đếm huy hiệu chính xác.
+- `ChannelBan` — cấm chat một thành viên trong một kênh: `(channelId, userId)` là khoá chính, `until`, `reason`. Server kiểm tra bảng này **trước khi lưu tin**.
+- `InviteLink` — liên kết mời: `code`, `channelId`, `createdById`, `expiresAt`, `maxUses`, `usedCount`, `revoked`.
 - `PushSubscription` — `endpoint`, `p256dh`, `auth` (chuẩn VAPID) để gửi Web Push khi offline.
 
+> **Trạng thái bền vững:** cấm chat, khoá chat, liên kết mời và trạng thái "đã nhận" đều nằm trong PostgreSQL (không còn bộ nhớ / file JSON) nên tắt-bật lại server vẫn còn nguyên. Kiểm thử: `scripts/tests/persistence.test.ts` (bước `setup` → restart server → `verify`).
+>
 > **Lưu ý kiến trúc đã tối ưu:** Theo góp ý của Thầy hướng dẫn, hệ thống **không cần bảng `MessageAck` riêng biệt** mà sử dụng trực tiếp điều kiện `ChannelMember.lastReadSeq >= Message.seq`. Nhờ đó, khi sinh viên mở xem kênh, hệ thống tự động ghi nhận là đã đọc thông báo, không yêu cầu sinh viên phải bấm nút thủ công và tránh tạo thêm bảng dữ liệu thừa.
 
 ### Tìm kiếm tin nhắn & tệp tin
@@ -337,7 +342,7 @@ Socket `message:send` giới hạn 30 tin / phút / người dùng; khi vượt 
 
 - Bình chọn nhanh trong lớp, "giờ yên tĩnh" cho thông báo, giao diện mobile / PWA cài đặt được.
 - Lưu tệp lên dịch vụ lưu trữ đối tượng (S3/MinIO) thay cho thư mục `uploads/` khi triển khai nhiều máy chủ; Socket.IO Redis adapter.
-- Quét virus tệp tải lên (ClamAV), xem trước PDF ngay trong ứng dụng.
+- Quét virus tệp tải lên: không cần cho niên luận — thay bằng kiểm tra loại file theo nội dung thật (magic bytes), giới hạn dung lượng và đổi tên ngẫu nhiên khi lưu (đã làm).
 - Tách PostgreSQL test qua `DATABASE_URL_TEST` để bộ test tích hợp không ghi vào DB phát triển.
 
 ### Hạn chế & Hướng phát triển
@@ -346,7 +351,6 @@ Socket `message:send` giới hạn 30 tin / phút / người dùng; khi vượt 
 |---|---|---|
 | Upload local, chưa scale ngang | S3/MinIO + Redis adapter cho Socket.IO | Cao |
 | Chưa có read-receipt từng tin độc lập | Thêm bảng `MessageRead` nếu nghiệp vụ cần | Thấp |
-| Chưa quét virus | Tích hợp ClamAV trước khi lưu tệp | Trung bình |
 | Bộ test tích hợp cần PostgreSQL riêng | Dùng `DATABASE_URL_TEST` và chạy test DB biệt lập | Cao |
 
 ### Sơ đồ luồng chính

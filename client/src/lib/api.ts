@@ -33,6 +33,7 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
     if ((res.status === 502 || res.status === 504 || res.status === 500) && !data.code) {
       throw new ApiError(0, 'Không kết nối được máy chủ', 'NETWORK');
     }
+    if (res.status === 401 && data.code === 'SESSION_REPLACED') window.dispatchEvent(new CustomEvent('khoachat:session-replaced'));
     throw new ApiError(res.status, data.error ?? 'Có lỗi xảy ra', data.code);
   }
   return data as T;

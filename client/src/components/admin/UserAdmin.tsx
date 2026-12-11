@@ -211,7 +211,7 @@ export default function UserAdmin() {
   return (
     <div data-admin-users>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="relative w-72">
+        <div className="relative w-full sm:w-72">
           <SearchIcon className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Tìm theo tên, email, MSSV..." className={`${inputCls} bg-white pl-9`} />
         </div>
@@ -227,8 +227,8 @@ export default function UserAdmin() {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <table className="w-full text-sm">
+      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
             <tr><th className="px-4 py-3">Người dùng</th><th className="px-4 py-3">MSSV</th><th className="px-4 py-3">Vai trò</th><th className="px-4 py-3">Hoạt động</th><th className="px-4 py-3 text-right">Kênh / Tin</th><th className="px-4 py-3 text-right">Thao tác</th></tr>
           </thead>

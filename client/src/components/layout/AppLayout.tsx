@@ -25,7 +25,7 @@ export default function AppLayout({ onLogout }: { onLogout: () => void }) {
   const { state, me, selectChannel, openDirect } = useChat();
   const toast = useToast();
   const [activeTab, setActiveTab] = useState<MainNavTab>('chats');
-  const [panel, setPanel] = useState<PanelTab | null>(() => (localStorage.getItem('khoachat.panel') as PanelTab | null) || 'members');
+  const [panel, setPanel] = useState<PanelTab | null>(() => window.innerWidth < 1024 ? null : (localStorage.getItem('khoachat.panel') as PanelTab | null) || 'members');
   const [search, setSearch] = useState<{ channelId?: string } | null>(null);
   const [showChinhSuaAnhDaiDien, setShowChinhSuaAnhDaiDien] = useState(false);
   const hash = useHash();
@@ -71,6 +71,7 @@ export default function AppLayout({ onLogout }: { onLogout: () => void }) {
   // Tự chọn kênh gần nhất khi mở app
   useEffect(() => {
     if (!state.ready || (state.activeId && state.channels[state.activeId])) return;
+    if (window.innerWidth < 768) return; // điện thoại: hiện danh sách kênh trước
     const last = localStorage.getItem('khoachat.lastChannel');
     const list = Object.values(state.channels);
     const pick = (last && state.channels[last]) || list.find((c) => c.type === 'CLASS') || list[0];
@@ -106,6 +107,11 @@ export default function AppLayout({ onLogout }: { onLogout: () => void }) {
     setActiveTab('chats');
   }, [openDirect]);
 
+  const handleOpenChannel = useCallback((channelId: string) => {
+    selectChannel(channelId);
+    setActiveTab('chats');
+  }, [selectChannel]);
+
   // Khi ở route admin, hiển thị toàn màn hình không có NavRail/Sidebar
   if (adminRoute !== null) {
     return (
@@ -118,6 +124,7 @@ export default function AppLayout({ onLogout }: { onLogout: () => void }) {
   return (
     <div className="flex h-full w-full overflow-hidden bg-slate-100 dark:bg-[#18191a]">
       {/* Zalo-style Navigation Rail (Desktop Web App) */}
+      <div className={`${activeTab === 'chats' && active ? 'hidden md:flex' : 'flex'} h-full shrink-0`}>
       <NavRail
         activeTab={activeTab}
         onTabChange={(tab) => setActiveTab(tab)}
@@ -127,15 +134,18 @@ export default function AppLayout({ onLogout }: { onLogout: () => void }) {
         onOpenAdmin={() => (location.hash = '#/admin')}
         onLogout={onLogout}
       />
+      </div>
 
       {/* Main App Container */}
       {activeTab === 'chats' ? (
         <div className="flex min-w-0 flex-1 h-full overflow-hidden">
           {/* Chat Sidebar (Channel list) */}
-          <Sidebar onSearch={() => setSearch({})} adminActive={adminRoute !== null} />
+          <div className={`${active ? 'hidden md:flex' : 'flex'} h-full w-full min-w-0 md:w-auto md:shrink-0`}>
+            <Sidebar onSearch={() => setSearch({})} adminActive={adminRoute !== null} />
+          </div>
 
           {/* Chat Window */}
-          <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#18191a]">
+          <main className={`${active ? 'flex' : 'hidden md:flex'} min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#18191a]`}>
             {state.connection === 'offline' && (
               <div className="flex items-center justify-center gap-2 bg-amber-50 dark:bg-amber-950/60 px-4 py-2 text-sm text-amber-800 dark:text-amber-200 border-b border-amber-200 dark:border-amber-900/60">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-amber-500" />
@@ -154,7 +164,7 @@ export default function AppLayout({ onLogout }: { onLogout: () => void }) {
       ) : (
         /* Contacts / Friends Tab */
         <main className="flex min-w-0 flex-1 h-full overflow-hidden bg-white dark:bg-[#18191a]">
-          <ContactsView onOpenDirect={handleOpenDirect} />
+          <ContactsView onOpenDirect={handleOpenDirect} onOpenChannel={handleOpenChannel} />
         </main>
       )}
 

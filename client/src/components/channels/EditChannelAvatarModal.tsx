@@ -131,7 +131,7 @@ export default function EditChannelAvatarModal({
             <Avatar
               id={channel.id}
               name={channel.name}
-              src={channel.avatar ? `/api/channel-avatars/${channel.id}` : undefined}
+              src={channel.avatar ?? undefined}
               size={112}
             />
           )}

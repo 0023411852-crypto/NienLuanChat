@@ -17,11 +17,13 @@ export interface AuthUser {
   role: 'STUDENT' | 'LECTURER' | 'ADMIN';
   name: string;
   avatar?: string | null;
+  /** Mã phiên đăng nhập (so với User.sessionId để biết phiên còn hiệu lực) */
+  sid?: string;
 }
 
-export function signToken(user: { id: string; email: string; role: string; name: string }): string {
+export function signToken(user: { id: string; email: string; role: string; name: string }, sid?: string): string {
   return jwt.sign(
-    { id: user.id, email: user.email, role: user.role, name: user.name },
+    { id: user.id, email: user.email, role: user.role, name: user.name, sid },
     JWT_SECRET,
     { expiresIn: '30d' }
   );
@@ -33,6 +35,34 @@ export function verifyToken(token: string): AuthUser | null {
   } catch {
     return null;
   }
+}
+
+/** Token cũ (chưa có sid) chỉ hợp lệ khi tài khoản chưa từng đăng nhập theo cơ chế một phiên */
+export function isSessionCurrent(currentSid: string | null | undefined, tokenSid: string | undefined): boolean {
+  if (!currentSid) return true;
+  return currentSid === tokenSid;
+}
+
+export const TOKEN_COOKIE = 'khoachat_token';
+const COOKIE_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
+
+function readCookie(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) {
+      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return undefined; }
+    }
+  }
+  return undefined;
+}
+
+/** Ghi cookie đăng nhập (HttpOnly, SameSite=Lax) để ảnh / tệp đính kèm tải được khi trình duyệt không gửi Authorization */
+export function setAuthCookie(res: Response, token: string) {
+  res.cookie(TOKEN_COOKIE, token, { httpOnly: true, sameSite: 'lax', path: '/', maxAge: COOKIE_MAX_AGE_MS, secure: process.env.NODE_ENV === 'production' });
+}
+export function clearAuthCookie(res: Response) {
+  res.clearCookie(TOKEN_COOKIE, { path: '/' });
 }
 
 export function hashPassword(plain: string): string {
@@ -55,7 +85,9 @@ export type AuthenticatedRequest = Request;
 
 export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
-  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : (req.cookies?.token as string);
+  // Thẻ <img>/<a download> của trình duyệt không gửi được header Authorization -> với GET cho phép dùng cookie đăng nhập
+  const cookieToken = req.method === 'GET' || req.method === 'HEAD' ? readCookie(req.headers.cookie, TOKEN_COOKIE) : undefined;
+  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : cookieToken;
 
   if (!token) {
     return res.status(401).json({ error: 'Chưa đăng nhập', code: 'UNAUTHORIZED' });
@@ -72,6 +104,9 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
   }
   if (user.locked) {
     return res.status(403).json({ error: 'Tài khoản đã bị khoá', code: 'LOCKED' });
+  }
+  if (!isSessionCurrent(user.sessionId, payload.sid)) {
+    return res.status(401).json({ error: 'Tài khoản đã được đăng nhập ở nơi khác', code: 'SESSION_REPLACED' });
   }
 
   req.user = { id: user.id, email: user.email, role: user.role as any, name: user.name };

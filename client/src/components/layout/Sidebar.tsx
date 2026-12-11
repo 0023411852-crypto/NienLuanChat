@@ -89,7 +89,9 @@ function NotifySettings({ onClose }: { onClose: () => void }) {
 }
 
 function sortByActivity(a: Channel, b: Channel) {
-  return (b.lastMessage?.seq ?? 0) - (a.lastMessage?.seq ?? 0);
+  // Mới nhất lên đầu: theo giờ tin cuối, nhóm mới tạo chưa có tin thì theo giờ tạo nhóm
+  const t = (c: Channel) => Date.parse(c.lastMessage?.createdAt ?? c.createdAt ?? '') || 0;
+  return t(b) - t(a);
 }
 
 interface ContextMenuState {
@@ -298,7 +300,9 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
           className={`flex w-full cursor-pointer items-center gap-3 px-3.5 py-3 text-left transition ${
             active
               ? 'bg-sky-50 text-sky-950 dark:bg-sky-950/40 dark:text-sky-200 font-semibold border-l-[3.5px] border-sky-600 dark:border-sky-500'
-              : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/60 border-l-[3.5px] border-transparent'
+              : unread > 0 && !muted
+                ? 'bg-sky-50 hover:bg-sky-100/80 dark:bg-sky-950/30 dark:hover:bg-sky-950/50 border-l-[3.5px] border-sky-400'
+                : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/60 border-l-[3.5px] border-transparent'
           }`}
         >
           {/* Avatar chuẩn Zalo */}
@@ -306,7 +310,7 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
             {peer ? (
               <Avatar id={peer.id} name={peer.name} src={peer.avatar} size={46} online={!!state.online[peer.id]} />
             ) : c.avatar ? (
-              <Avatar id={c.id} name={c.name} src={`/api/channel-avatars/${c.id}`} size={46} />
+              <Avatar id={c.id} name={c.name} src={c.avatar} size={46} />
             ) : c.type === 'CLASS' ? (
               <div className={`flex h-[46px] w-[46px] items-center justify-center rounded-full ${active ? 'bg-sky-600 text-white' : 'bg-sky-100 text-sky-700 dark:bg-sky-950/80 dark:text-sky-300'} font-bold shadow-sm`}>
                 <span className="text-sm">{initials}</span>
@@ -339,7 +343,7 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
               {/* Normal Time vs Hover Actions */}
               <div className="shrink-0 flex items-center">
                 {/* Bình thường: Hiển thị thời gian */}
-                <span className="text-[11px] text-slate-400 group-hover:hidden">
+                <span className={`text-[11px] group-hover:hidden ${unread > 0 && !muted ? 'font-bold text-sky-700 dark:text-sky-300' : 'text-slate-400'}`}>
                   {c.lastMessage ? fmtShort(c.lastMessage.createdAt) : ''}
                 </span>
 
@@ -375,7 +379,7 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
 
             {/* Bottom row: Message Snippet & Indicators */}
             <div className="flex items-center justify-between gap-2 mt-0.5">
-              <span className={`truncate text-xs ${unread ? 'font-semibold text-slate-800 dark:text-slate-100' : active ? 'text-sky-800 dark:text-sky-300' : 'text-slate-500 dark:text-slate-400'}`}>
+              <span className={`truncate text-xs ${unread ? 'font-bold text-slate-900 dark:text-white' : active ? 'text-sky-800 dark:text-sky-300' : 'text-slate-500 dark:text-slate-400'}`}>
                 {c.lastMessage
                   ? `${c.lastMessage.senderId === me.id ? 'Bạn: ' : `${c.lastMessage.sender.name.split(' ').pop()}: `}${preview(c)}`
                   : 'Chưa có tin nhắn'}
@@ -411,7 +415,7 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
   };
 
   return (
-    <aside className="flex h-full min-h-0 w-80 shrink-0 flex-col bg-white text-slate-800 border-r border-slate-200 select-none dark:bg-[#202124] dark:border-slate-800 dark:text-slate-100">
+    <aside className="flex h-full min-h-0 w-full shrink-0 flex-col md:w-72 lg:w-80 bg-white text-slate-800 border-r border-slate-200 select-none dark:bg-[#202124] dark:border-slate-800 dark:text-slate-100">
       {/* 1. Header & Tìm kiếm kiểu Zalo */}
       <div className="p-3 pb-2 border-b border-slate-100 dark:border-slate-800 space-y-2.5">
         <div className="flex items-center gap-2">
