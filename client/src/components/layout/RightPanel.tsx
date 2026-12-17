@@ -2,12 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useChat } from '../../state/ChatContext';
 import { useToast } from '../../state/toast';
 import { api } from '../../lib/api';
-import { fmtShort, roleLabel } from '../../lib/format';
+import { channelTitle, fmtShort, roleLabel } from '../../lib/format';
 import { fmtSize, isImageName, isVideoName } from '../../lib/files';
 import type { Channel, FileResult, LinkItem, Member } from '../../types';
 import Avatar from '../profile/Avatar';
+import GroupAvatar from '../profile/GroupAvatar';
 import { FileIconBadge, Lightbox } from '../chat/AttachmentView';
 import {
+  BellIcon,
+  BellOffIcon,
+  ChevronDownIcon,
   DownloadIcon,
   ExternalLinkIcon,
   FileTextIcon,
@@ -16,6 +20,8 @@ import {
   PinIcon,
   ShieldIcon,
   TrashIcon,
+  UserPlusIcon,
+  UsersIcon,
   VideoIcon,
   XIcon,
 } from '../common/Icons';
@@ -25,7 +31,7 @@ import MembersModal from '../channels/MembersModal';
 export type PanelTab = 'members' | 'files' | 'pins';
 const rank: Record<string, number> = { ADMIN: 0, LECTURER: 1, STUDENT: 2 };
 
-function MembersTab({ channel }: { channel: Channel }) {
+function MembersTab({ channel, part = 'list' }: { channel: Channel; part?: 'list' | 'danger' }) {
   const { state, me, openDirect, selectChannel } = useChat();
   const [manage, setManage] = useState(false);
   const [confirmDisband, setConfirmDisband] = useState(false);
@@ -43,7 +49,7 @@ function MembersTab({ channel }: { channel: Channel }) {
         disabled={m.id === me.id}
         onClick={() => openDirect(m.id)}
         title={m.id === me.id ? undefined : `Nhắn tin riêng với ${m.name}`}
-        className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 disabled:hover:bg-transparent"
+        className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-white/5 disabled:hover:bg-transparent"
       >
         <Avatar id={m.id} name={m.name} src={m.avatar} size={32} online={!!state.online[m.id]} />
         <div className="min-w-0">
@@ -73,40 +79,7 @@ function MembersTab({ channel }: { channel: Channel }) {
     }
   };
 
-  return (
-    <>
-      {channel.canManage && channel.type !== 'DIRECT' && (
-        <button onClick={() => setManage(true)} className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/60">
-          <ShieldIcon /> Quản lý thành viên
-        </button>
-      )}
-
-      {/* Nút rời khỏi kênh cho thành viên thường */}
-      {channel.myRole !== 'OWNER' && channel.type !== 'DIRECT' && (
-        <button
-          onClick={leaveChannel}
-          className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 py-2 text-sm font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/60"
-        >
-          <XIcon className="h-4 w-4" /> Rời khỏi kênh
-        </button>
-      )}
-
-      {/* Nút giải tán nhóm cho chủ kênh hoặc quản trị viên */}
-      {isOwner && channel.type !== 'DIRECT' && (
-        <button
-          onClick={() => setConfirmDisband(true)}
-          className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 py-2 text-sm font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/60 transition"
-        >
-          <TrashIcon className="h-4 w-4" /> Giải tán nhóm
-        </button>
-      )}
-
-      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Đang hoạt động — {online.length}</h3>
-      <ul className="mb-4 space-y-0.5">{online.map(row)}</ul>
-      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Ngoại tuyến — {offline.length}</h3>
-      <ul className="space-y-0.5">{offline.map(row)}</ul>
-      {manage && <MembersModal channelId={channel.id} onClose={() => setManage(false)} />}
-      {confirmDisband && (
+  const disbandModal = (
         <Modal
           title="Xác nhận giải tán nhóm"
           onClose={() => setConfirmDisband(false)}
@@ -147,7 +120,33 @@ function MembersTab({ channel }: { channel: Channel }) {
             </p>
           </div>
         </Modal>
-      )}
+  );
+
+  if (part === 'danger') {
+    return (
+      <>
+        {channel.myRole !== 'OWNER' && channel.type !== 'DIRECT' && channel.type !== 'ANNOUNCEMENT' && (
+          <button onClick={leaveChannel} className="flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] text-rose-600 hover:bg-slate-100 dark:text-rose-400 dark:hover:bg-white/5">
+            <XIcon className="h-5 w-5" /> Rời nhóm
+          </button>
+        )}
+        {isOwner && channel.type !== 'DIRECT' && (
+          <button onClick={() => setConfirmDisband(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] text-rose-600 hover:bg-slate-100 dark:text-rose-400 dark:hover:bg-white/5">
+            <TrashIcon className="h-5 w-5" /> Giải tán nhóm
+          </button>
+        )}
+        {confirmDisband && disbandModal}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h3 className="mb-2 text-[13px] font-semibold text-slate-500 dark:text-slate-400">Đang hoạt động ({online.length})</h3>
+      <ul className="mb-4 space-y-0.5">{online.map(row)}</ul>
+      <h3 className="mb-2 text-[13px] font-semibold text-slate-500 dark:text-slate-400">Ngoại tuyến ({offline.length})</h3>
+      <ul className="space-y-0.5">{offline.map(row)}</ul>
+      {manage && <MembersModal channelId={channel.id} onClose={() => setManage(false)} />}
     </>
   );
 }
@@ -492,33 +491,120 @@ function PinsTab({ channel }: { channel: Channel }) {
   );
 }
 
-export default function RightPanel({ channel, tab, onTab, onClose }: { channel: Channel; tab: PanelTab; onTab: (t: PanelTab) => void; onClose: () => void }) {
-  const tabs: { key: PanelTab; label: string }[] = [
-    ...(channel.type !== 'DIRECT' ? [{ key: 'members' as const, label: 'Thành viên' }] : []),
-    { key: 'files', label: 'Tài liệu' },
-    { key: 'pins', label: `Đã ghim${channel.pinnedCount ? ` (${channel.pinnedCount})` : ''}` },
-  ];
-  const current = channel.type === 'DIRECT' && tab === 'members' ? 'files' : tab;
+function Section({ title, open, onToggle, children, id }: { title: string; open: boolean; onToggle: () => void; children: React.ReactNode; id: string }) {
   return (
-    <aside className="flex h-full w-full shrink-0 flex-col border-l border-slate-200 bg-slate-50/60 dark:border-slate-800 dark:bg-[#1f2023] md:h-auto md:w-80" data-right-panel>
-      <div className="flex items-center gap-1 border-b border-slate-200 dark:border-slate-800 px-2 py-2">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => onTab(t.key)}
-            className={`flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold ${current === t.key ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:text-sky-400 dark:ring-slate-700' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`}
-          >
-            {t.key === 'pins' && <PinIcon className="h-3 w-3" />}
-            {t.label}
-          </button>
-        ))}
-        <button onClick={onClose} className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200" title="Đóng"><XIcon /></button>
+    <section data-section={id} className="border-b-8 border-slate-100 dark:border-[#1B1E22]">
+      <button onClick={onToggle} className="flex w-full items-center justify-between px-4 py-3 text-left">
+        <span className="text-[15px] font-semibold text-slate-900 dark:text-white">{title}</span>
+        <ChevronDownIcon className={`h-4 w-4 text-slate-500 transition-transform dark:text-slate-400 ${open ? '' : '-rotate-90'}`} />
+      </button>
+      {open && <div className="px-3 pb-3">{children}</div>}
+    </section>
+  );
+}
+
+function ActionButton({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="flex w-[68px] flex-col items-center gap-1.5 text-center">
+      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-700 transition hover:bg-slate-200 dark:bg-[#2E3238] dark:text-slate-200 dark:hover:bg-[#3A3F46]">
+        {icon}
+      </span>
+      <span className="text-[12px] leading-tight text-slate-600 dark:text-slate-300">{label}</span>
+    </button>
+  );
+}
+
+export default function RightPanel({ channel, tab, onTab, onClose }: { channel: Channel; tab: PanelTab; onTab: (t: PanelTab) => void; onClose: () => void }) {
+  const { state, me, setNotifyLevel } = useChat();
+  const toast = useToast();
+  const [manage, setManage] = useState(false);
+  const isDirect = channel.type === 'DIRECT';
+  const current = isDirect && tab === 'members' ? 'files' : tab;
+  const [open, setOpen] = useState<Record<PanelTab, boolean>>({ members: true, pins: true, files: true });
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+
+  // Nút trên đầu khung chat (thành viên / tài liệu / ghim) mở và cuộn tới đúng mục
+  // (lần đầu mở khung thì giữ ở trên cùng để thấy ảnh, tên và các nút như Zalo)
+  const prevTab = React.useRef(current);
+  useEffect(() => {
+    if (prevTab.current === current) return;
+    prevTab.current = current;
+    setOpen((o) => ({ ...o, [current]: true }));
+    const el = scrollRef.current?.querySelector(`[data-section="${current}"]`);
+    if (el) requestAnimationFrame(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  }, [current]);
+  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [channel.id]);
+
+  const peer = isDirect ? (channel.members || []).find((m) => m.id !== me.id) : undefined;
+  const kind = isDirect ? 'Tin nhắn riêng' : channel.type === 'CLASS' ? 'Lớp học phần' : channel.type === 'ANNOUNCEMENT' ? 'Kênh thông báo' : 'Cộng đồng';
+  const muted = channel.notifyLevel === 'NONE';
+  const toggle = (k: PanelTab) => setOpen((o) => ({ ...o, [k]: !o[k] }));
+  const goTo = (k: PanelTab) => { onTab(k); setOpen((o) => ({ ...o, [k]: true })); };
+
+  return (
+    <aside className="flex h-full w-full shrink-0 flex-col border-l border-slate-200 bg-white dark:border-[#2E3238] dark:bg-[#22262B] md:h-auto md:w-80" data-right-panel>
+      <div className="relative flex h-16 shrink-0 items-center justify-center border-b border-slate-200 px-10 dark:border-[#2E3238]">
+        <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+          {isDirect ? 'Thông tin hội thoại' : channel.type === 'COMMUNITY' ? 'Thông tin nhóm' : 'Thông tin kênh'}
+        </h2>
+        <button onClick={onClose} className="absolute right-3 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200" title="Đóng"><XIcon /></button>
       </div>
-      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3">
-        {current === 'members' && <MembersTab channel={channel} />}
-        {current === 'files' && <FilesTab channel={channel} />}
-        {current === 'pins' && <PinsTab channel={channel} />}
+
+      <div ref={scrollRef} className="scroll-thin min-h-0 flex-1 overflow-y-auto">
+        {/* Ảnh, tên và các nút thao tác */}
+        <div className="flex flex-col items-center gap-1.5 border-b-8 border-slate-100 px-4 pb-4 pt-5 text-center dark:border-[#1B1E22]">
+          {peer ? (
+            <Avatar id={peer.id} name={peer.name} src={peer.avatar} size={64} online={!!state.online[peer.id]} />
+          ) : !channel.avatar && channel.type === 'COMMUNITY' ? (
+            <GroupAvatar members={channel.members || []} meId={me.id} size={64} />
+          ) : (
+            <Avatar id={channel.id} name={channel.courseCode || channel.name} src={channel.avatar} size={64} />
+          )}
+          <p className="mt-1 line-clamp-2 text-[17px] font-semibold text-slate-900 dark:text-white">{channelTitle(channel, me)}</p>
+          <p className="text-[13px] text-slate-500 dark:text-slate-400">{kind}</p>
+          <div className="mt-3 flex flex-wrap justify-center gap-0.5">
+            <ActionButton
+              icon={muted ? <BellOffIcon className="h-5 w-5" /> : <BellIcon className="h-5 w-5" />}
+              label={muted ? 'Bật thông báo' : 'Tắt thông báo'}
+              onClick={async () => {
+                try {
+                  await setNotifyLevel(channel.id, muted ? 'DEFAULT' : 'NONE');
+                } catch (e) {
+                  toast.push({ kind: 'error', title: 'Không đổi được thông báo', body: (e as Error).message });
+                }
+              }}
+            />
+            <ActionButton icon={<PinIcon className="h-5 w-5" />} label="Tin đã ghim" onClick={() => goTo('pins')} />
+            {!isDirect && channel.canManage && (
+              <ActionButton icon={<UserPlusIcon className="h-5 w-5" />} label="Thêm thành viên" onClick={() => setManage(true)} />
+            )}
+            {!isDirect && channel.canManage && (
+              <ActionButton icon={<ShieldIcon className="h-5 w-5" />} label="Quản lý nhóm" onClick={() => setManage(true)} />
+            )}
+          </div>
+        </div>
+
+        {!isDirect && (
+          <Section id="members" title="Thành viên nhóm" open={open.members} onToggle={() => toggle('members')}>
+            <p className="mb-2 flex items-center gap-2 px-1 text-sm text-slate-700 dark:text-slate-300">
+              <UsersIcon className="h-4 w-4" /> {(channel.members || []).length} thành viên
+            </p>
+            <MembersTab channel={channel} />
+          </Section>
+        )}
+        <Section id="pins" title={`Tin đã ghim${channel.pinnedCount ? ` (${channel.pinnedCount})` : ''}`} open={open.pins} onToggle={() => toggle('pins')}>
+          <PinsTab channel={channel} />
+        </Section>
+        <Section id="files" title="Ảnh, file, link" open={open.files} onToggle={() => toggle('files')}>
+          <FilesTab channel={channel} />
+        </Section>
+        {!isDirect && (
+          <section className="py-1">
+            <MembersTab channel={channel} part="danger" />
+          </section>
+        )}
       </div>
+      {manage && <MembersModal channelId={channel.id} onClose={() => setManage(false)} />}
     </aside>
   );
 }

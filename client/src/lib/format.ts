@@ -80,3 +80,10 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
+
+/** Nội dung tin hệ thống: bỏ tiền tố "🎉 [Hệ thống]" và gọi người xem là "bạn" (kiểu Zalo). */
+export function systemText(content: string, meName?: string): string {
+  let t = content.replace(/^\S*\s*\[Hệ thống\]\s*/u, '').trim();
+  if (meName) t = t.split(meName).join('bạn');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}

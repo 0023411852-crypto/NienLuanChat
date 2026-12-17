@@ -65,7 +65,7 @@ export default function NavRail({
   };
 
   return (
-    <aside className="relative flex w-16 shrink-0 flex-col items-center justify-between bg-sky-800 py-3 text-white select-none shadow-md z-30 h-full dark:bg-[#18191a] dark:border-r dark:border-slate-800 transition-colors">
+    <aside className="relative flex w-16 shrink-0 flex-col items-center justify-between bg-board py-3 text-white select-none z-30 h-full dark:bg-board-dark dark:border-r dark:border-board-dark-2 transition-colors">
       {/* Top: Avatar & Main Tabs */}
       <div className="flex flex-col items-center gap-4 w-full">
         {/* Avatar / Profile */}
@@ -75,7 +75,7 @@ export default function NavRail({
           className="group relative p-1 rounded-2xl transition hover:ring-2 hover:ring-white/40"
         >
           <Avatar id={me.id} name={me.name} src={me.avatar} size={42} />
-          <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-sky-800 dark:border-slate-900 bg-emerald-500" />
+          <span className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-board dark:border-board-dark bg-emerald-500" />
         </button>
 
         {/* Main Navigation Tabs */}
@@ -85,13 +85,13 @@ export default function NavRail({
             title="Tin nhắn"
             className={`relative flex h-11 w-11 items-center justify-center rounded-2xl transition ${
               activeTab === 'chats'
-                ? 'bg-white/20 text-white shadow-inner font-semibold'
-                : 'text-sky-200 hover:bg-white/10 hover:text-white dark:text-slate-400 dark:hover:text-white'
+                ? 'bg-black/20 text-white dark:bg-white/10 dark:text-white'
+                : 'text-board-dim hover:bg-white/10 hover:text-white dark:text-board-dim dark:hover:text-white'
             }`}
           >
             <ChatBubbleIcon className="h-6 w-6" />
             {unreadTotal > 0 && (
-              <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow">
+              <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-board bg-rose-500 px-1 text-[10px] font-bold text-white dark:border-board-dark">
                 {unreadTotal > 99 ? '99+' : unreadTotal}
               </span>
             )}
@@ -102,8 +102,8 @@ export default function NavRail({
             title="Danh bạ nội bộ"
             className={`relative flex h-11 w-11 items-center justify-center rounded-2xl transition ${
               activeTab === 'contacts'
-                ? 'bg-white/20 text-white shadow-inner font-semibold'
-                : 'text-sky-200 hover:bg-white/10 hover:text-white dark:text-slate-400 dark:hover:text-white'
+                ? 'bg-black/20 text-white dark:bg-white/10 dark:text-white'
+                : 'text-board-dim hover:bg-white/10 hover:text-white dark:text-board-dim dark:hover:text-white'
             }`}
           >
             <ContactBookIcon className="h-6 w-6" />
@@ -119,7 +119,7 @@ export default function NavRail({
           className={`flex h-11 w-11 items-center justify-center rounded-2xl transition ${
             showSettings
               ? 'bg-white/25 text-white shadow-inner'
-              : 'text-sky-200 hover:bg-white/10 hover:text-white dark:text-slate-400 dark:hover:text-white'
+              : 'text-board-dim hover:bg-white/10 hover:text-white dark:text-board-dim dark:hover:text-white'
           }`}
         >
           <GearIcon className="h-6 w-6" />
@@ -130,7 +130,7 @@ export default function NavRail({
           <div className="absolute bottom-3 left-16 z-50 w-64 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-2xl animate-in fade-in zoom-in-95 duration-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
             {/* Header mục Giao diện */}
             <div className="px-2.5 py-1.5">
-              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-400 uppercase tracking-wider mb-2">
+              <div className="text-[13px] font-semibold text-slate-400 dark:text-slate-400 mb-2">
                 Giao diện ứng dụng
               </div>
 

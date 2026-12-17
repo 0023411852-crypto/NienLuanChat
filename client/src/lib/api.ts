@@ -1,9 +1,49 @@
 const TOKEN_KEY = 'khoachat.token';
+const USER_KEY = 'khoachat.user';
 
-export const tokenStore = {
-  get: () => localStorage.getItem(TOKEN_KEY),
-  set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
+/**
+ * Phiên đăng nhập theo từng tab:
+ *  - sessionStorage: riêng của tab này -> làm mới (F5) vẫn giữ đúng tài khoản của tab, dù tab khác đăng nhập tài khoản khác.
+ *  - localStorage: tài khoản đăng nhập gần nhất -> tab mới mở sẽ dùng tài khoản này.
+ */
+function sessionValue(key: string) {
+  return {
+    get: (): string | null => {
+      const own = sessionStorage.getItem(key);
+      if (own !== null) return own;
+      const shared = localStorage.getItem(key);
+      if (shared !== null) sessionStorage.setItem(key, shared); // tab mới: nhận tài khoản gần nhất làm của mình
+      return shared;
+    },
+    set: (v: string) => {
+      sessionStorage.setItem(key, v);
+      localStorage.setItem(key, v);
+    },
+    clear: () => {
+      const own = sessionStorage.getItem(key);
+      sessionStorage.removeItem(key);
+      // Chỉ xoá bản dùng chung nếu nó đúng là của tab này (không đăng xuất nhầm tài khoản của tab khác)
+      if (own === null || localStorage.getItem(key) === own) localStorage.removeItem(key);
+    },
+  };
+}
+
+export const tokenStore = sessionValue(TOKEN_KEY);
+const userBase = sessionValue(USER_KEY);
+export const userStore = {
+  ...userBase,
+  // Chỉ cập nhật bản dùng chung khi tài khoản dùng chung đúng là tài khoản của tab này
+  set: (v: string) => {
+    sessionStorage.setItem(USER_KEY, v);
+    if (localStorage.getItem(TOKEN_KEY) === sessionStorage.getItem(TOKEN_KEY)) localStorage.setItem(USER_KEY, v);
+  },
+};
+
+/** Cookie tải ảnh/tệp dùng chung cho cả trình duyệt: ghi nhớ tab (token) nào đang giữ nó. */
+const FILE_COOKIE_OWNER = 'khoachat.fileCookieOwner';
+export const fileCookieOwner = {
+  get: () => localStorage.getItem(FILE_COOKIE_OWNER),
+  set: (t: string) => localStorage.setItem(FILE_COOKIE_OWNER, t),
 };
 
 export class ApiError extends Error {

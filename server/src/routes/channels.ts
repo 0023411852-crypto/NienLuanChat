@@ -112,14 +112,21 @@ router.post('/api/channels/community', requireAuth, async (req: AuthenticatedReq
     },
   });
 
-  // Tạo tin nhắn hệ thống chào mừng
+  // Tạo tin nhắn hệ thống kiểu Zalo: "A, B được X thêm vào nhóm"
+  const added = await prisma.user.findMany({
+    where: { id: { in: (memberIds || []).filter((id: string) => id !== myId) } },
+    select: { name: true },
+  });
+  const addedNames = added.map((u) => u.name);
   await createMessage({
     data: {
       clientId: crypto.randomUUID(),
       channelId: channel.id,
       senderId: myId,
       type: 'SYSTEM',
-      content: `🎉 [Hệ thống] ${req.user!.name} đã tạo nhóm "${channel.name}"`,
+      content: addedNames.length
+        ? `🎉 [Hệ thống] ${addedNames.join(', ')} được ${req.user!.name} thêm vào nhóm`
+        : `🎉 [Hệ thống] ${req.user!.name} đã tạo nhóm "${channel.name}"`,
     },
   });
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { outbox } from '../lib/outbox';
-import { api, ApiError, tokenStore } from '../lib/api';
+import { api, ApiError, fileCookieOwner, tokenStore, userStore } from '../lib/api';
 import { disablePush, registerSW } from '../lib/notify';
 import type { User } from '../types';
 import LoginPage from '../components/auth/LoginPage';
@@ -9,18 +9,19 @@ import ToastContainer from '../components/layout/ToastContainer';
 import { ChatProvider } from '../state/ChatContext';
 import { ToastProvider } from '../state/toast';
 
-const USER_KEY = 'khoachat.user';
 
 export default function App() {
   const [me, setMe] = useState<User | null>(() => {
-    const raw = localStorage.getItem(USER_KEY);
-    return raw && tokenStore.get() ? (JSON.parse(raw) as User) : null;
+    const token = tokenStore.get();
+    const raw = userStore.get();
+    return raw && token ? (JSON.parse(raw) as User) : null;
   });
 
   /** Phiên hết hạn / bị khoá: chỉ xoá dữ liệu cục bộ */
   const clearSession = useCallback(() => {
+    // Xoá thông tin người dùng trước token để so khớp đúng bản dùng chung của tab này
+    userStore.clear();
     tokenStore.clear();
-    localStorage.removeItem(USER_KEY);
     setMe(null);
   }, []);
 
@@ -49,19 +50,37 @@ export default function App() {
     const onUserUpdated = (event: Event) => {
       const user = (event as CustomEvent<User>).detail;
       if (!user || user.id !== me?.id) return;
-      localStorage.setItem(USER_KEY, JSON.stringify(user));
+      userStore.set(JSON.stringify(user));
       setMe(user);
     };
     window.addEventListener('khoachat:user-updated', onUserUpdated);
     return () => window.removeEventListener('khoachat:user-updated', onUserUpdated);
   }, [me?.id]);
 
+  // Mở nhiều tab với tài khoản khác nhau: khi quay lại tab này thì đổi cookie tải ảnh/tệp về đúng tài khoản của tab
+  useEffect(() => {
+    if (!me) return;
+    const sync = () => {
+      const token = tokenStore.get();
+      if (document.visibilityState !== 'visible' || !token || fileCookieOwner.get() === token) return;
+      api('/api/auth/me').then(() => fileCookieOwner.set(token)).catch(() => {});
+    };
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [me]);
+
   // Kiểm tra lại phiên đăng nhập (nếu mất mạng thì vẫn dùng thông tin đã lưu -> xem được tin cũ & soạn tin offline)
   useEffect(() => {
-    if (!tokenStore.get()) return;
+    const token = tokenStore.get();
+    if (!token) return;
     api<{ user: User }>('/api/auth/me')
       .then(({ user }) => {
-        localStorage.setItem(USER_KEY, JSON.stringify(user));
+        fileCookieOwner.set(token); // /api/auth/me vừa cấp cookie tải tệp cho tài khoản của tab này
+        userStore.set(JSON.stringify(user));
         setMe(user);
       })
       .catch((e) => {
@@ -71,7 +90,8 @@ export default function App() {
 
   const onLogin = (token: string, user: User) => {
     tokenStore.set(token);
-    localStorage.setItem(USER_KEY, JSON.stringify(user));
+    fileCookieOwner.set(token);
+    userStore.set(JSON.stringify(user));
     setMe(user);
   };
 

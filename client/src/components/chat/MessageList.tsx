@@ -95,7 +95,7 @@ export default function MessageList({
 
   return (
     <div className="relative min-h-0 flex-1">
-      <div ref={ref} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-[#18191a] px-3 py-3 sm:px-4 sm:py-4" data-message-list>
+      <div ref={ref} onScroll={onScroll} className="scroll-thin h-full overflow-y-auto overflow-x-hidden bg-[#EEF0F1] dark:bg-[#1B1E22] px-3 py-3 sm:px-4 sm:py-4" data-message-list>
         {data?.loaded && !data.hasMore && (
           <div className="mb-6 mt-2 text-center">
             <div className="mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 dark:bg-sky-950/40 text-2xl">👋</div>
@@ -111,14 +111,14 @@ export default function MessageList({
             {newDay && (
               <div className="my-4 flex items-center gap-3">
                 <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-                <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">{fmtDay(m.createdAt)}</span>
+                <span className="rounded-full bg-slate-400/60 px-4 py-1 text-xs font-medium text-white dark:bg-white/10 dark:text-slate-300">{fmtDay(m.createdAt)}</span>
                 <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
               </div>
             )}
             {showDivider && (
               <div data-unread-divider className="my-3 flex items-center gap-3">
                 <div className="h-px flex-1 bg-rose-300 dark:bg-rose-900/60" />
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-rose-500 dark:text-rose-400">Tin nhắn chưa đọc</span>
+                <span className="text-[13px] font-semibold text-rose-600 dark:text-rose-400">Tin mới</span>
                 <div className="h-px flex-1 bg-rose-300 dark:bg-rose-900/60" />
               </div>
             )}

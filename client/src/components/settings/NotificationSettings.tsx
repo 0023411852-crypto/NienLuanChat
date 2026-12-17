@@ -25,8 +25,8 @@ export default function NotificationSettings({ channel }: { channel: Channel }) 
         {muted ? <BellOffIcon /> : <BellIcon />}
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-30 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-750 dark:bg-slate-850 dark:text-slate-100">
-          <p className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-400">Thông báo cho kênh này</p>
+        <div className="absolute right-0 top-full z-30 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-[#3A3F46] dark:bg-[#2B2F35] dark:text-slate-100">
+          <p className="px-3 py-2 text-[13px] font-semibold text-slate-400 dark:text-slate-400">Thông báo cho kênh này</p>
           {(Object.keys(NOTIFY_LABELS) as NotifyLevel[]).map((lv) => (
             <button
               key={lv}

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { api, ApiError, tokenStore, uploadFile } from '../lib/api';
+import { api, ApiError, tokenStore, uploadFile, userStore } from '../lib/api';
 import { cache, outbox } from '../lib/outbox';
 import { uuid } from '../lib/uuid';
 import { channelTitle } from '../lib/format';
@@ -433,7 +433,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
     s.on('channel:changed', ({ channelId }: { channelId: string }) => refreshChannel(channelId));
     s.on('channel:upsert', ({ channel }: { channel: Channel }) => dispatch({ type: 'CHANNEL_UPSERT', channel }));
     s.on('user:updated', (user: User) => {
-      localStorage.setItem('khoachat.user', JSON.stringify(user));
+      userStore.set(JSON.stringify(user));
       dispatch({ type: 'USER_AVATAR', userId: user.id, avatar: user.avatar });
       window.dispatchEvent(new CustomEvent('khoachat:user-updated', { detail: user }));
     });
@@ -441,7 +441,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
       dispatch({ type: 'USER_AVATAR', userId: id, avatar });
       if (id === me.id) {
         const updated = { ...me, avatar };
-        localStorage.setItem('khoachat.user', JSON.stringify(updated));
+        userStore.set(JSON.stringify(updated));
         window.dispatchEvent(new CustomEvent('khoachat:user-updated', { detail: updated }));
       }
     });

@@ -100,7 +100,7 @@ export default function SearchModal({ initialChannelId, onClose }: { initialChan
           <kbd className="rounded-md border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-400 dark:border-slate-700 dark:text-slate-400">Esc</kbd>
           <button onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><XIcon /></button>
         </div>
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/70 px-5 py-2.5 dark:border-slate-800 dark:bg-slate-850">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/70 px-5 py-2.5 dark:border-slate-800 dark:bg-[#2B2F35]">
           <div className="mr-2 flex gap-1 rounded-xl bg-slate-200/60 p-0.5 text-xs font-semibold dark:bg-slate-800">
             {(['messages', 'files'] as Tab[]).map((t) => (
               <button key={t} onClick={() => setTab(t)} className={`rounded-lg px-3 py-1.5 ${tab === t ? 'bg-white text-indigo-700 shadow-sm dark:bg-slate-700 dark:text-sky-300' : 'text-slate-500 dark:text-slate-400'}`}>
@@ -138,7 +138,7 @@ export default function SearchModal({ initialChannelId, onClose }: { initialChan
           )}
           {tab === 'messages' && msgs && (
             <>
-              <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{msgs.total} kết quả</p>
+              <p className="px-3 py-1.5 text-[13px] font-semibold text-slate-400">{msgs.total} kết quả</p>
               {msgs.results.length === 0 && <p className="p-8 text-center text-sm text-slate-400">Không tìm thấy tin nhắn phù hợp</p>}
               <ul data-search-results>
                 {msgs.results.map((m) => (
@@ -175,7 +175,7 @@ export default function SearchModal({ initialChannelId, onClose }: { initialChan
           )}
           {tab === 'files' && files && (
             <>
-              <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{files.total} tệp</p>
+              <p className="px-3 py-1.5 text-[13px] font-semibold text-slate-400">{files.total} tệp</p>
               {files.files.length === 0 && <p className="p-8 text-center text-sm text-slate-400">Không tìm thấy tệp phù hợp</p>}
               <ul data-file-results>
                 {files.files.map((f) => (

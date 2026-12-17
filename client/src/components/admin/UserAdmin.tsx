@@ -229,7 +229,7 @@ export default function UserAdmin() {
 
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table className="w-full min-w-[640px] text-sm">
-          <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-500">
             <tr><th className="px-4 py-3">Người dùng</th><th className="px-4 py-3">MSSV</th><th className="px-4 py-3">Vai trò</th><th className="px-4 py-3">Hoạt động</th><th className="px-4 py-3 text-right">Kênh / Tin</th><th className="px-4 py-3 text-right">Thao tác</th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">

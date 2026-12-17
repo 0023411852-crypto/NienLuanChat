@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { fmtTime, roleLabel } from '../../lib/format';
+import { fmtTime, roleLabel, systemText } from '../../lib/format';
 import { parseContactCard, type Channel, type ContactCardData, type UiMessage } from '../../types';
 import { useChat } from '../../state/ChatContext';
 import Avatar from '../profile/Avatar';
@@ -70,7 +70,7 @@ function ContactCardBubble({
 
   if (deleted) {
     return (
-      <div className={`whitespace-pre-wrap break-words chat-bubble rounded-2xl px-4 py-2 text-sm leading-relaxed ${mine ? 'bubble-mine bg-sky-600 text-white rounded-tr-md' : 'bg-white text-slate-800 ring-1 ring-slate-100 shadow-sm rounded-tl-md dark:bg-[#2b2d31] dark:text-slate-200 dark:ring-slate-700/60'}`}>
+      <div className={`whitespace-pre-wrap break-words chat-bubble rounded-lg px-3 py-2 text-[15px] leading-relaxed ${mine ? 'bubble-mine bg-[#E5EFFF] text-slate-900' : 'bg-white text-slate-800 ring-1 ring-slate-200/70 dark:bg-[#2B2F35] dark:text-slate-200 dark:ring-0'}`}>
         <em className="opacity-60">Tin nhắn đã bị thu hồi</em>
       </div>
     );
@@ -92,7 +92,7 @@ function ContactCardBubble({
           <span>Danh thiếp liên hệ</span>
         </div>
         {pinned && (
-          <span className="flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+          <span className="flex items-center gap-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
             <PinIcon className="h-3 w-3" /> Đã ghim
           </span>
         )}
@@ -173,10 +173,8 @@ function MessageItem({
   }
 
   const bubble = mine
-    ? `bubble-mine bg-sky-600 text-white ${!sent ? 'opacity-70' : ''}`
-    : announcement
-      ? 'bg-amber-50 text-slate-800 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30'
-      : 'bg-white text-slate-800 ring-1 ring-slate-100 shadow-sm dark:bg-[#2b2d31] dark:text-slate-100 dark:ring-slate-700/60';
+    ? `bubble-mine bg-[#E5EFFF] text-slate-900 ring-1 ring-[#CFE0FB] dark:ring-0 ${!sent ? 'opacity-70' : ''}`
+    : 'bg-white text-slate-800 ring-1 ring-slate-200/70 dark:bg-[#2B2F35] dark:text-slate-100 dark:ring-0';
   const hasText = !!m.content || deleted;
 
   return (
@@ -200,13 +198,12 @@ function MessageItem({
         </div>
       )}
       <div className={`flex min-w-0 max-w-[85%] sm:max-w-[75%] md:max-w-[68%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
-        {!grouped && (
+        {!grouped && !mine && (
           <div className={`mb-1 flex items-baseline gap-2 text-xs ${mine ? 'flex-row-reverse' : ''}`}>
             <span className="font-semibold text-slate-700 dark:text-slate-300">{mine ? 'Bạn' : m.sender.name}</span>
             {!mine && m.sender.role !== 'STUDENT' && (
               <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-600 dark:bg-sky-950/80 dark:text-sky-300">{roleLabel[m.sender.role]}</span>
             )}
-            <span className="text-slate-400 dark:text-slate-500">{fmtTime(m.createdAt)}</span>
           </div>
         )}
 
@@ -261,9 +258,9 @@ function MessageItem({
                 deleted={deleted}
               />
             ) : (
-              <div className={`whitespace-pre-wrap break-words chat-bubble rounded-2xl px-4 py-2 text-sm leading-relaxed ${bubble} ${mine ? 'rounded-tr-md' : 'rounded-tl-md'}`}>
+              <div className={`whitespace-pre-wrap break-words chat-bubble rounded-lg px-3 py-2 text-[15px] leading-relaxed ${bubble}`}>
                 {m.pinned && !deleted && (
-                  <span className={`mb-1 flex items-center gap-1 text-[11px] font-medium ${mine ? 'text-indigo-200' : 'text-amber-600 dark:text-amber-400'}`}>
+                  <span className={`mb-1 flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400`}>
                     <PinIcon /> Đã ghim
                   </span>
                 )}
@@ -272,19 +269,23 @@ function MessageItem({
                 ) : (
                   <FormattedText content={m.content} mentions={m.mentions} mentionAll={m.mentionAll} meId={meId} tokens={tokens} />
                 )}
-                {m.editedAt && !deleted && <span className={`ml-1 text-[11px] ${mine ? 'text-indigo-200' : 'text-slate-400 dark:text-slate-500'}`}>(đã sửa)</span>}
+                <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">
+                  {fmtTime(m.createdAt)}{m.editedAt && !deleted ? ' · đã sửa' : ''}
+                </span>
               </div>
             )
           )
         )}
         {!hasText && m.pinned && (
-          <span className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400"><PinIcon /> Đã ghim</span>
+          <span className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400"><PinIcon /> Đã ghim</span>
         )}
         {!deleted && <AttachmentView items={m.attachments} mine={mine} progress={m.progress} />}
+        {!hasText && !deleted && m.attachments.length > 0 && (
+          <span className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{fmtTime(m.createdAt)}</span>
+        )}
 
         {mine && (
           <div className="mt-0.5 flex items-center gap-2 text-[11px]">
-            {grouped && <span className="text-slate-400 dark:text-slate-500 opacity-0 transition group-hover:opacity-100">{fmtTime(m.createdAt)}</span>}
             <StatusBadge m={m} />
             {m.status === 'failed' && (
               <>
@@ -340,4 +341,24 @@ function MessageItem({
   );
 }
 
-export default memo(MessageItem);
+type ItemProps = Parameters<typeof MessageItem>[0];
+
+/** Tin hệ thống (tạo nhóm, cấm chat…) hiện thành dòng nhỏ ở giữa như Zalo. */
+function SystemPill({ m }: { m: UiMessage }) {
+  const { me } = useChat();
+  return (
+    <div className="my-3 flex justify-center px-4" data-mid={m.id} data-system>
+      <div className="flex max-w-[85%] items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[13px] text-slate-600 shadow-sm dark:bg-[#2B2F35] dark:text-slate-300 dark:shadow-none">
+        <Avatar id={m.sender.id} name={m.sender.name} src={m.sender.avatar} size={20} />
+        <span className="min-w-0">{systemText(m.content, me.name)}</span>
+      </div>
+    </div>
+  );
+}
+
+function MessageRow(props: ItemProps) {
+  if (props.m.type === 'SYSTEM' && !props.m.deletedAt) return <SystemPill m={props.m} />;
+  return <MessageItem {...props} />;
+}
+
+export default memo(MessageRow);

@@ -68,6 +68,12 @@ export default function AppLayout({ onLogout }: { onLogout: () => void }) {
     localStorage.setItem('khoachat.panel', t ?? '');
   }, []);
 
+  useEffect(() => {
+    const open = (e: Event) => onPanel(((e as CustomEvent).detail as PanelTab) || 'members');
+    window.addEventListener('khoachat:open-panel', open);
+    return () => window.removeEventListener('khoachat:open-panel', open);
+  }, [onPanel]);
+
   // Tự chọn kênh gần nhất khi mở app
   useEffect(() => {
     if (!state.ready || (state.activeId && state.channels[state.activeId])) return;

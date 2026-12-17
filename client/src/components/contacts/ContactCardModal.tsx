@@ -88,7 +88,7 @@ export default function ContactCardModal({ onClose, onSelect }: ModalTheDanhBaPr
       <div className="space-y-4">
         {/* Quick Send: My Own Card */}
         <div className="rounded-2xl border border-sky-100 bg-sky-50/60 p-3 dark:border-sky-950/80 dark:bg-sky-950/30">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-800 dark:text-sky-300 mb-2">
+          <div className="text-[13px] font-semibold text-sky-800 dark:text-sky-300 mb-2">
             Danh thiếp của bạn
           </div>
           <div className="flex items-center justify-between gap-3 bg-white dark:bg-slate-800 rounded-xl p-2.5 border border-sky-200/70 dark:border-sky-900/60 shadow-sm">
@@ -151,7 +151,7 @@ export default function ContactCardModal({ onClose, onSelect }: ModalTheDanhBaPr
               type="submit"
               disabled={searching || !filter.trim()}
               title="Tìm kiếm chính xác bằng MSSV / Email"
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 shrink-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-750"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 shrink-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               {searching ? '...' : 'Tìm MSSV'}
             </button>
@@ -166,7 +166,7 @@ export default function ContactCardModal({ onClose, onSelect }: ModalTheDanhBaPr
           {/* User found via exact search */}
           {exactUser && (
             <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-2.5 dark:border-emerald-950/80 dark:bg-emerald-950/30">
-              <div className="text-[10px] font-semibold uppercase text-emerald-800 dark:text-emerald-300 mb-1.5">
+              <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 mb-1.5">
                 Kết quả tìm kiếm
               </div>
               <div className="flex items-center justify-between gap-3 bg-white dark:bg-slate-800 rounded-lg p-2 border border-emerald-100 dark:border-emerald-900/60">
@@ -200,7 +200,7 @@ export default function ContactCardModal({ onClose, onSelect }: ModalTheDanhBaPr
         {/* Members list */}
         <div>
           <div className="flex items-center justify-between px-1 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <span className="text-xs font-semibold text-slate-400">
               Danh bạ thành viên ({filteredFriends.length})
             </span>
           </div>
@@ -215,7 +215,7 @@ export default function ContactCardModal({ onClose, onSelect }: ModalTheDanhBaPr
               filteredFriends.map((f) => (
                 <div
                   key={f.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-white p-2.5 transition hover:bg-slate-50 hover:border-slate-200 dark:border-slate-800 dark:bg-slate-850 dark:hover:bg-slate-800"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-white p-2.5 transition hover:bg-slate-50 hover:border-slate-200 dark:border-slate-800 dark:bg-[#2B2F35] dark:hover:bg-slate-800"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Avatar id={f.id} name={f.name} src={f.avatar} size={36} online={!!state.online[f.id]} />

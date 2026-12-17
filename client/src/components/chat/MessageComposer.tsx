@@ -13,7 +13,7 @@ import { parseContactCard, type Attachment, type Channel, type ContactCardData, 
 import Avatar from '../profile/Avatar';
 import { FileIconBadge } from './AttachmentView';
 import ContactCardModal from '../contacts/ContactCardModal';
-import { ContactCardIcon, LockIcon, PaperclipIcon, ReplyIcon, SendIcon, UsersIcon, XIcon } from '../common/Icons';
+import { ContactCardIcon, ImageIcon, LockIcon, PaperclipIcon, ReplyIcon, SendIcon, UsersIcon, XIcon } from '../common/Icons';
 
 interface Chip {
   localId: string;
@@ -48,6 +48,7 @@ const MessageComposer = forwardRef<KhungSoanTinHandle, { channel: Channel; reply
     const [sel, setSel] = useState(0);
     const taRef = useRef<HTMLTextAreaElement>(null);
     const fileRef = useRef<HTMLInputElement>(null);
+    const imgRef = useRef<HTMLInputElement>(null);
     const typingRef = useRef<{ sentAt: number; timer?: number }>({ sentAt: 0 });
     const online = state.connection === 'online';
     const pendingCaret = useRef<number | null>(null);
@@ -251,7 +252,7 @@ const MessageComposer = forwardRef<KhungSoanTinHandle, { channel: Channel; reply
 
     if (!channel.canPost) {
       return (
-        <div className="mx-6 mb-5 flex items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-850 dark:text-slate-400">
+        <div className="flex min-h-[56px] items-center justify-center gap-2 border-t border-slate-200 bg-white px-4 py-3 text-center text-sm text-slate-500 dark:border-[#2E3238] dark:bg-[#22262B] dark:text-slate-400">
           <LockIcon />
           {channel.archived
             ? 'Kênh đã được lưu trữ: chỉ xem lại tin nhắn, không thể gửi thêm.'
@@ -269,10 +270,10 @@ const MessageComposer = forwardRef<KhungSoanTinHandle, { channel: Channel; reply
     const placeholder = channel.type === 'DIRECT' ? `Nhắn tin tới ${channelTitle(channel, me)}` : `Nhắn tin vào ${channel.courseCode ?? channel.name}`;
 
     return (
-      <div className="relative bg-white px-3 pb-3 pt-2 sm:px-6 sm:pb-5 dark:bg-[#18191a]">
+      <div className="relative border-t border-slate-200 bg-white dark:border-[#2E3238] dark:bg-[#22262B]">
         {mq && options.length > 0 && (
           <div data-mention-popup className="absolute bottom-full left-6 z-20 mb-2 w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800">
-            <p className="border-b border-slate-100 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:border-slate-700 dark:text-slate-400">Nhắc đến thành viên</p>
+            <p className="border-b border-slate-100 px-3 py-2 text-[13px] font-semibold text-slate-400 dark:border-slate-700 dark:text-slate-400">Nhắc đến thành viên</p>
             <ul className="max-h-72 overflow-y-auto p-1">
               {options.map((o, i) => (
                 <li key={o.id}>
@@ -297,7 +298,7 @@ const MessageComposer = forwardRef<KhungSoanTinHandle, { channel: Channel; reply
           </div>
         )}
 
-        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm transition focus-within:border-indigo-300 focus-within:ring-4 focus-within:ring-indigo-50 dark:border-slate-700 dark:bg-[#242526] dark:focus-within:border-sky-500 dark:focus-within:ring-sky-950/50">
+        <div>
           {replyTo && (
             <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
               <ReplyIcon className="h-4 w-4 text-indigo-500 dark:text-sky-400" />
@@ -338,27 +339,29 @@ const MessageComposer = forwardRef<KhungSoanTinHandle, { channel: Channel; reply
               ))}
             </div>
           )}
-          <div className="flex items-end gap-1 p-2">
-            <button onClick={() => fileRef.current?.click()} title="Đính kèm tệp / ảnh (tối đa 20MB)" className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-indigo-600 dark:text-slate-400 dark:hover:bg-slate-700/60 dark:hover:text-sky-400 transition">
-              <PaperclipIcon />
+          {/* Hàng công cụ kiểu Zalo */}
+          <div className="flex items-center gap-1 border-b border-slate-100 px-3 py-1.5 dark:border-[#2E3238]">
+            <button type="button" onClick={() => imgRef.current?.click()} title="Gửi hình ảnh" className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 hover:text-sky-600 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white">
+              <ImageIcon className="h-5 w-5" />
+            </button>
+            <button type="button" onClick={() => fileRef.current?.click()} title="Đính kèm tệp (tối đa 20MB)" className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 hover:text-sky-600 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white">
+              <PaperclipIcon className="h-5 w-5" />
+            </button>
+            <button type="button" onClick={() => setShowContactModal(true)} title="Gửi danh thiếp" className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 hover:text-sky-600 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white">
+              <ContactCardIcon className="h-5 w-5" />
             </button>
             <button
               type="button"
-              onClick={() => setShowContactModal(true)}
-              title="Gửi danh thiếp liên hệ"
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-sky-600 dark:text-slate-400 dark:hover:bg-slate-700/60 dark:hover:text-sky-400 transition"
+              title="Nhắc tên thành viên (@)"
+              onClick={() => { const v = text + (text && !text.endsWith(' ') ? ' @' : '@'); onChange(v, v.length); taRef.current?.focus(); }}
+              className="flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 hover:text-sky-600 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white text-base font-semibold"
             >
-              <ContactCardIcon className="h-5 w-5" />
+              @
             </button>
-            <input
-              ref={fileRef}
-              type="file"
-              multiple
-              accept={ACCEPT}
-              className="hidden"
-              data-file-input
-              onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ''; }}
-            />
+            <input ref={fileRef} type="file" multiple accept={ACCEPT} className="hidden" data-file-input onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
+            <input ref={imgRef} type="file" multiple accept="image/*" className="hidden" onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
+          </div>
+          <div className="flex items-end gap-2 px-4 py-2">
             <textarea
               ref={taRef}
               rows={1}
@@ -370,21 +373,18 @@ const MessageComposer = forwardRef<KhungSoanTinHandle, { channel: Channel; reply
               onClick={(e) => detectMention(text, (e.target as HTMLTextAreaElement).selectionStart)}
               maxLength={4000}
               placeholder={placeholder}
-              className="max-h-40 flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 text-slate-800 dark:text-slate-100 chat-bubble break-words"
+              className="max-h-40 flex-1 resize-none bg-transparent py-2 text-[15px] outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 text-slate-800 dark:text-slate-100 chat-bubble break-words"
             />
             <button
               onClick={submit}
               disabled={!canSend}
               title={uploading ? 'Đang tải tệp lên...' : 'Gửi (Enter)'}
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white transition hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 dark:bg-sky-600 dark:hover:bg-sky-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-600"
+              className="flex h-10 items-center gap-1.5 rounded-md px-3 text-sm font-semibold text-sky-600 transition hover:bg-sky-50 disabled:text-slate-300 disabled:hover:bg-transparent dark:text-sky-400 dark:hover:bg-white/10 dark:disabled:text-slate-600"
             >
-              <SendIcon className="h-4 w-4" />
+              <SendIcon className="h-5 w-5" /> Gửi
             </button>
           </div>
         </div>
-        <p className="mt-1.5 hidden px-1 text-[11px] text-slate-400 dark:text-slate-500 sm:block">
-          Enter để gửi · Shift + Enter xuống dòng · @ để nhắc tên · Kéo thả hoặc dán ảnh để đính kèm
-        </p>
 
         {showContactModal && (
           <ContactCardModal

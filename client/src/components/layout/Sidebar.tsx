@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '../../state/ChatContext';
 import { useToast } from '../../state/toast';
-import { channelTitle, directPeer, fmtShort } from '../../lib/format';
+import { channelTitle, directPeer, fmtShort, systemText } from '../../lib/format';
 import { disablePush, enableNotifications, hasPushSubscription, notifySupported, playSound, soundPref } from '../../lib/notify';
 import { parseContactCard, type Channel } from '../../types';
 import Avatar from '../profile/Avatar';
+import GroupAvatar from '../profile/GroupAvatar';
 import {
   BellIcon,
   BellOffIcon,
@@ -31,6 +32,7 @@ function preview(c: Channel) {
   if (m.content) {
     const card = parseContactCard(m.content);
     if (card) return `📇 [Danh thiếp] ${card.name}`;
+    if (m.type === 'SYSTEM') return systemText(m.content);
     return m.content;
   }
   if (m.attachments?.length) return m.attachments.every((a) => a.isImage) ? '[Ảnh]' : `[Tệp] ${m.attachments[0].filename}`;
@@ -299,9 +301,9 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
           }}
           className={`flex w-full cursor-pointer items-center gap-3 px-3.5 py-3 text-left transition ${
             active
-              ? 'bg-sky-50 text-sky-950 dark:bg-sky-950/40 dark:text-sky-200 font-semibold border-l-[3.5px] border-sky-600 dark:border-sky-500'
+              ? 'bg-[#E5EFFF] text-slate-900 dark:bg-[#2E3238] dark:text-white border-l-[3.5px] border-transparent'
               : unread > 0 && !muted
-                ? 'bg-sky-50 hover:bg-sky-100/80 dark:bg-sky-950/30 dark:hover:bg-sky-950/50 border-l-[3.5px] border-sky-400'
+                ? 'bg-sky-50/60 hover:bg-slate-100/70 dark:bg-white/[0.03] dark:hover:bg-white/5 border-l-[3.5px] border-transparent'
                 : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/60 border-l-[3.5px] border-transparent'
           }`}
         >
@@ -316,9 +318,7 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
                 <span className="text-sm">{initials}</span>
               </div>
             ) : c.type === 'COMMUNITY' ? (
-              <div className="flex h-[46px] w-[46px] items-center justify-center rounded-full bg-violet-100 text-violet-700 dark:bg-violet-950/80 dark:text-violet-300 shadow-sm">
-                <UsersIcon className="h-5 w-5" />
-              </div>
+              <GroupAvatar members={c.members || []} meId={me.id} size={46} />
             ) : (
               <div className="flex h-[46px] w-[46px] items-center justify-center rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300 shadow-sm">
                 <MegaphoneIcon className="h-5 w-5" />
@@ -343,7 +343,7 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
               {/* Normal Time vs Hover Actions */}
               <div className="shrink-0 flex items-center">
                 {/* Bình thường: Hiển thị thời gian */}
-                <span className={`text-[11px] group-hover:hidden ${unread > 0 && !muted ? 'font-bold text-sky-700 dark:text-sky-300' : 'text-slate-400'}`}>
+                <span className={`text-[11px] group-hover:hidden ${unread > 0 && !muted ? 'font-semibold text-slate-900 dark:text-white' : 'text-slate-400'}`}>
                   {c.lastMessage ? fmtShort(c.lastMessage.createdAt) : ''}
                 </span>
 
@@ -379,9 +379,11 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
 
             {/* Bottom row: Message Snippet & Indicators */}
             <div className="flex items-center justify-between gap-2 mt-0.5">
-              <span className={`truncate text-xs ${unread ? 'font-bold text-slate-900 dark:text-white' : active ? 'text-sky-800 dark:text-sky-300' : 'text-slate-500 dark:text-slate-400'}`}>
+              <span className={`truncate text-xs ${unread ? 'font-bold text-slate-900 dark:text-white' : active ? 'text-slate-600 dark:text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}>
                 {c.lastMessage
-                  ? `${c.lastMessage.senderId === me.id ? 'Bạn: ' : `${c.lastMessage.sender.name.split(' ').pop()}: `}${preview(c)}`
+                  ? c.lastMessage.type === 'SYSTEM' && !c.lastMessage.deletedAt
+                    ? systemText(c.lastMessage.content, me.name)
+                    : `${c.lastMessage.senderId === me.id ? 'Bạn: ' : `${c.lastMessage.sender.name.split(' ').pop()}: `}${preview(c)}`
                   : 'Chưa có tin nhắn'}
               </span>
 
@@ -458,14 +460,14 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
         )}
 
         {/* 2. Tabs phân loại Zalo: Tất cả / Chưa đọc + Phân loại nhỏ */}
-        <div className="flex items-center justify-between gap-1 pt-1">
-          <div className="flex items-center gap-1.5 text-xs font-semibold shrink-0">
+        <div className="flex items-center justify-between gap-1 border-b border-slate-200 pt-2 dark:border-[#2E3238]">
+          <div className="flex items-center gap-4 text-sm shrink-0">
             <button
               onClick={() => setFilterTab('all')}
-              className={`rounded-lg px-2.5 py-1 whitespace-nowrap shrink-0 transition ${
+              className={`-mb-px border-b-2 pb-1.5 whitespace-nowrap shrink-0 transition ${
                 filterTab === 'all'
-                  ? 'bg-sky-100/70 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300 font-bold'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  ? 'border-sky-600 text-sky-600 font-semibold dark:border-sky-400 dark:text-sky-400'
+                  : 'border-transparent font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
               Tất cả
@@ -473,10 +475,10 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
 
             <button
               onClick={() => setFilterTab('unread')}
-              className={`relative rounded-lg px-2.5 py-1 whitespace-nowrap shrink-0 transition flex items-center gap-1.5 ${
+              className={`relative -mb-px border-b-2 pb-1.5 whitespace-nowrap shrink-0 transition flex items-center gap-1.5 ${
                 filterTab === 'unread'
-                  ? 'bg-sky-100/70 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300 font-bold'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  ? 'border-sky-600 text-sky-600 font-semibold dark:border-sky-400 dark:text-sky-400'
+                  : 'border-transparent font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
               <span>Chưa đọc</span>
@@ -493,7 +495,7 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as 'all' | 'direct' | 'class' | 'community')}
-              className="w-full truncate rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 outline-none hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
+              className="w-full truncate rounded-md border-0 bg-transparent px-1 py-1 text-[13px] font-medium text-slate-600 outline-none hover:bg-slate-100 dark:bg-transparent dark:text-slate-300 dark:hover:bg-white/10 cursor-pointer"
             >
               <option value="all">Phân loại: Tất cả</option>
               <option value="class">Lớp học phần</option>
@@ -515,7 +517,7 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
             {/* Nhóm Đã Ghim */}
             {pinnedChannels.length > 0 && (
               <>
-                <li className="bg-slate-50/60 dark:bg-slate-900/40 px-4 py-1.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                <li className="px-4 pb-1.5 pt-4 text-[13px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                   <PinIcon className="h-3 w-3 text-sky-600 dark:text-sky-400" />
                   <span>Đã ghim ({pinnedChannels.length})</span>
                 </li>
@@ -527,8 +529,8 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
             {regularChannels.length > 0 && (
               <>
                 {pinnedChannels.length > 0 && (
-                  <li className="bg-slate-50/60 dark:bg-slate-900/40 px-4 py-1.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                    Tin nhắn khác
+                  <li className="px-4 pb-1.5 pt-4 text-[13px] font-semibold text-slate-500 dark:text-slate-400">
+                    Gần đây
                   </li>
                 )}
                 {regularChannels.map((c) => renderChannelItem(c, false))}
@@ -622,6 +624,8 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
             upsertChannel(channel);
             selectChannel(channel.id);
             setShowCreateCommunity(false);
+            // Kiểu Zalo: tạo nhóm xong mở luôn khung "Thông tin nhóm"
+            window.dispatchEvent(new CustomEvent('khoachat:open-panel', { detail: 'members' }));
           }}
         />
       )}

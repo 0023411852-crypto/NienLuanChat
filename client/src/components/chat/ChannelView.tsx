@@ -4,6 +4,7 @@ import { useToast } from '../../state/toast';
 import { channelTitle, directPeer, fmtShort, roleLabel } from '../../lib/format';
 import { parseContactCard, type Channel, type Message, type UiMessage } from '../../types';
 import Avatar from '../profile/Avatar';
+import GroupAvatar from '../profile/GroupAvatar';
 import MessageComposer, { type KhungSoanTinHandle } from './MessageComposer';
 import MessageList from './MessageList';
 import type { MessageActions } from './MessageItem';
@@ -12,7 +13,7 @@ import NotificationSettings from '../settings/NotificationSettings';
 import Modal, { btn } from '../common/Modal';
 import EditChannelModal from '../channels/EditChannelModal';
 import EditChannelAvatarModal from '../channels/EditChannelAvatarModal';
-import { FolderIcon, HashIcon, MegaphoneIcon, PinIcon, SearchIcon, UploadIcon, UsersIcon, PencilIcon, ChevronLeftIcon } from '../common/Icons';
+import { ChatBubbleIcon, ChevronDownIcon, FolderIcon, HashIcon, MegaphoneIcon, PinIcon, SearchIcon, UploadIcon, UsersIcon, PencilIcon, ChevronLeftIcon } from '../common/Icons';
 
 function PinnedBar({ channel, onOpen }: { channel: Channel; onOpen: () => void }) {
   const { state, loadPins, jumpTo } = useChat();
@@ -23,21 +24,28 @@ function PinnedBar({ channel, onOpen }: { channel: Channel; onOpen: () => void }
   if (!channel.pinnedCount || !pins?.length) return null;
   const p = pins[0];
   return (
-    <div data-pinned-bar className="flex items-center gap-3 border-b border-amber-100 bg-amber-50/70 px-6 py-2 dark:border-amber-950/60 dark:bg-amber-950/30">
-      <PinIcon className="h-4 w-4 shrink-0 text-amber-500" />
-      <button onClick={() => jumpTo(channel.id, p.id)} className="min-w-0 flex-1 text-left" title="Đi tới tin đã ghim">
-        <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">Tin đã ghim · {p.sender.name}</p>
-        <p className="truncate text-xs text-slate-600 dark:text-slate-300">
-          {parseContactCard(p.content)
-            ? `📇 [Danh thiếp] ${parseContactCard(p.content)?.name}`
-            : p.content || (p.attachments.length ? `📎 ${p.attachments[0].filename}` : '')}
-        </p>
-      </button>
-      {channel.pinnedCount > 1 && (
-        <button onClick={onOpen} className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-slate-800 dark:text-amber-300 dark:ring-amber-900/60 dark:hover:bg-slate-700">
-          Xem tất cả ({channel.pinnedCount})
+    <div data-pinned-bar className="bg-[#EEF0F1] px-3 pt-2 dark:bg-[#1B1E22]">
+      <div className="flex items-center gap-3 rounded-md border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-[#3A3F46] dark:bg-[#2B2F35] dark:shadow-none">
+        <ChatBubbleIcon className="h-5 w-5 shrink-0 text-sky-600 dark:text-sky-400" />
+        <button onClick={() => jumpTo(channel.id, p.id)} className="min-w-0 flex-1 text-left" title="Đi tới tin đã ghim">
+          <p className="text-[13px] font-semibold text-slate-900 dark:text-white">Tin nhắn</p>
+          <p className="truncate text-[13px] text-slate-600 dark:text-slate-300">
+            {p.sender.name}:{' '}
+            {parseContactCard(p.content)
+              ? `[Danh thiếp] ${parseContactCard(p.content)?.name}`
+              : p.content || (p.attachments.length ? `[Tệp] ${p.attachments[0].filename}` : '')}
+          </p>
         </button>
-      )}
+        {channel.pinnedCount > 1 && (
+          <button
+            onClick={onOpen}
+            className="flex shrink-0 items-center gap-1 rounded-md border border-slate-300 px-3 py-1 text-[13px] font-medium text-slate-700 hover:bg-slate-100 dark:border-[#4A5059] dark:text-slate-200 dark:hover:bg-white/10"
+            title="Xem tất cả tin đã ghim"
+          >
+            +{channel.pinnedCount - 1} ghim <ChevronDownIcon className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -131,30 +139,42 @@ export default function ChannelView({
 
   return (
     <div className="relative flex min-h-0 flex-1">
-      <section className="relative flex min-w-0 flex-1 flex-col bg-slate-50 dark:bg-[#18191a]" {...dragProps}>
-        <header className="flex min-h-[68px] items-center gap-2 border-b border-slate-200 bg-white px-4 py-2 sm:gap-3 sm:px-6 sm:py-3 dark:border-slate-800 dark:bg-[#202124]">
+      <section className="relative flex min-w-0 flex-1 flex-col bg-[#EEF0F1] dark:bg-[#1B1E22]" {...dragProps}>
+        <header className="flex min-h-[68px] items-center gap-2 border-b border-slate-200 bg-white px-4 py-2 sm:gap-3 sm:px-5 dark:border-[#2E3238] dark:bg-[#22262B]">
           <button onClick={() => selectChannel(null)} title="Quay lại" className="-ml-2 rounded-lg p-1 text-slate-500 hover:bg-slate-100 md:hidden dark:hover:bg-slate-800">
             <ChevronLeftIcon className="h-6 w-6" />
           </button>
           {peer ? (
-            <Avatar id={peer.id} name={peer.name} src={peer.avatar} size={40} online={!!state.online[peer.id]} />
-          ) : channel.avatar ? (
-            <Avatar id={channel.id} name={channel.name} src={channel.avatar} size={40} />
+            <Avatar id={peer.id} name={peer.name} src={peer.avatar} size={48} online={!!state.online[peer.id]} />
           ) : (
-            <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${channel.type === 'ANNOUNCEMENT' ? 'bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-300' : channel.type === 'COMMUNITY' ? 'bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300' : 'bg-sky-100 text-sky-600 dark:bg-sky-950/60 dark:text-sky-300'}`}>
-              {channel.type === 'ANNOUNCEMENT' ? <MegaphoneIcon /> : channel.type === 'COMMUNITY' ? <UsersIcon /> : <HashIcon />}
-            </div>
-          )}
-          {!peer && channel.canManage && (
-            <button onClick={() => setShowChinhSuaAnhDaiDien(true)} title="Đổi ảnh đại diện kênh" className="-ml-1 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-sky-600 dark:hover:bg-slate-800">
-              <PencilIcon className="h-3.5 w-3.5" />
+            <button
+              type="button"
+              disabled={!channel.canManage}
+              onClick={() => setShowChinhSuaAnhDaiDien(true)}
+              title={channel.canManage ? 'Đổi ảnh đại diện nhóm' : undefined}
+              className="group/av relative shrink-0 rounded-full disabled:cursor-default"
+            >
+              {channel.avatar ? (
+                <Avatar id={channel.id} name={channel.name} src={channel.avatar} size={48} />
+              ) : channel.type === 'COMMUNITY' ? (
+                <GroupAvatar members={channel.members || []} meId={me.id} size={48} />
+              ) : (
+                <div className={`flex h-12 w-12 items-center justify-center rounded-full ${channel.type === 'ANNOUNCEMENT' ? 'bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-300' : 'bg-sky-100 text-sky-600 dark:bg-sky-950/60 dark:text-sky-300'}`}>
+                  {channel.type === 'ANNOUNCEMENT' ? <MegaphoneIcon /> : <HashIcon />}
+                </div>
+              )}
+              {channel.canManage && (
+                <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-slate-600 opacity-0 shadow ring-1 ring-slate-200 transition group-hover/av:opacity-100 dark:bg-[#3A3F46] dark:text-slate-200 dark:ring-0">
+                  <PencilIcon className="h-3 w-3" />
+                </span>
+              )}
             </button>
           )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h2 className="truncate text-base font-bold text-slate-900 dark:text-white">
+              <h2 className="truncate text-[17px] font-semibold text-slate-900 dark:text-white">
                 {channelTitle(channel, me)}
-                {channel.archived && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">ĐÃ LƯU TRỮ</span>}
+                {channel.archived && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">Đã lưu trữ</span>}
               </h2>
               {(channel.myRole === 'OWNER' || me.role === 'ADMIN') && (
                 <button
