@@ -73,11 +73,19 @@ function sortItems(items: UiMessage[]) {
 }
 
 /** Thêm/cập nhật tin vào danh sách, khử trùng theo id và clientId (thay thế tin "đang chờ"). */
+/** Dấu nhận/xem chỉ tiến, không lùi: tin cập nhật từ server (sửa, ghim...) không được làm mất dấu đã có */
+const union = (a?: string[], b?: string[]) => Array.from(new Set([...(a ?? []), ...(b ?? [])]));
+const keepReceipts = (old: UiMessage, next: UiMessage): UiMessage => ({
+  ...next,
+  ackUserIds: union(old.ackUserIds, next.ackUserIds),
+  readUserIds: union(old.readUserIds, next.readUserIds),
+});
+
 function mergeInto(items: UiMessage[], incoming: UiMessage[]): UiMessage[] {
   const out = [...items];
   for (const m of incoming) {
     const i = out.findIndex((x) => x.id === m.id || x.clientId === m.clientId);
-    if (i >= 0) out[i] = m;
+    if (i >= 0) out[i] = keepReceipts(out[i], m);
     else out.push(m);
   }
   return sortItems(out);
@@ -121,6 +129,7 @@ function pendingToUi(item: OutboxItem, me: User, progress?: number): UiMessage {
     mentions: [],
     mentionAll: false,
     ackUserIds: [],
+    readUserIds: [],
     status: item.status,
     error: item.error,
     progress,
@@ -231,7 +240,7 @@ export function reducer(state: ChatState, action: Action): ChatState {
       let messages = state.messages;
       if (cm) {
         const items = cm.items.map((x) => {
-          if (x.id === m.id) return { ...asSent(m) };
+          if (x.id === m.id) return keepReceipts(x, asSent(m));
           // cập nhật trích dẫn của các tin trả lời
           if (x.replyTo?.id === m.id) {
             return { ...x, replyTo: { ...x.replyTo, content: m.deletedAt ? '' : m.content.slice(0, 200), deleted: !!m.deletedAt } };
@@ -318,14 +327,17 @@ export function reducer(state: ChatState, action: Action): ChatState {
       const ch = state.channels[action.state.channelId];
       let messages = state.messages;
       const cm = messages[action.state.channelId];
-      if (cm && action.state.userId) {
+      // Server gửi { seq, at, messageId, userId } (không có lastReadSeq) -> phải đọc cả hai tên trường
+      const readSeq = (action.state as any).lastReadSeq ?? (action.state as any).seq;
+      if (cm && action.state.userId && typeof readSeq === 'number') {
         let changed = false;
         const items = cm.items.map((m) => {
-          if (m.seq <= action.state.lastReadSeq && (!m.ackUserIds || !m.ackUserIds.includes(action.state.userId!))) {
+          if (m.seq > 0 && m.seq <= readSeq && !(m.readUserIds ?? []).includes(action.state.userId!)) {
             changed = true;
             return {
               ...m,
-              ackUserIds: Array.from(new Set([...(m.ackUserIds || []), action.state.userId!])),
+              ackUserIds: union(m.ackUserIds, [action.state.userId!]),
+              readUserIds: union(m.readUserIds, [action.state.userId!]),
             };
           }
           return m;
@@ -335,8 +347,7 @@ export function reducer(state: ChatState, action: Action): ChatState {
         }
       }
 
-      // Server gửi { seq, at, messageId, userId }; chỉ áp vào bộ đếm chưa đọc khi là chính mình đọc
-      const readSeq = (action.state as any).lastReadSeq ?? (action.state as any).seq;
+      // Chỉ áp vào bộ đếm chưa đọc khi là chính mình đọc
       const isMine = !action.me || !action.state.userId || action.state.userId === action.me;
       if (!ch || !isMine || typeof readSeq !== 'number' || readSeq < ch.lastReadSeq) return { ...state, messages };
       // Tin mới hơn mốc đã đọc (đến trong lúc ack còn bay) vẫn phải tính là chưa đọc

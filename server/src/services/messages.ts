@@ -132,7 +132,7 @@ export async function sendMessage(user: AuthUser, data: any): Promise<Result<{ m
     where: { channelId, userId: user.id, lastReadSeq: { lt: full.seq } },
     data: { lastReadSeq: full.seq, lastReadMessageId: full.id, lastReadAt: new Date() },
   });
-  const formatted = { ...formatMessage(full), ackUserIds: [user.id] };
+  const formatted = { ...formatMessage(full), ackUserIds: [user.id], readUserIds: [user.id] };
   io.to(`channel:${channelId}`).emit('message:new', formatted);
   void pushNewMessage(formatted, access.channel);
   return { ok: true, status: 200, message: formatted };

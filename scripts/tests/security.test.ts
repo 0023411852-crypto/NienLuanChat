@@ -4,7 +4,7 @@
  * Kiểm tra xác thực các bản vá bảo mật:
  * 1. Quyền ghim tin phụ thuộc canView và không vượt membership (kể cả LECTURER hoặc DIRECT).
  * 2. Tệp đính kèm và SVG không thể truy cập công khai qua /uploads; chặn upload avatar SVG.
- * 3. Kiểm soát quyền kênh đối với GET /files, GET /links, GET /messages/:id/acks, POST/PUT/DELETE /channel-avatars/:id.
+ * 3. Kiểm soát quyền kênh đối với GET /files, GET /links, POST/PUT/DELETE /channel-avatars/:id.
  * 4. Đồng bộ đã đọc channel:read từ chối messageId không thuộc channelId được chỉ định.
  */
 
@@ -70,13 +70,13 @@ async function run() {
   });
   // 404 cũng chấp nhận: server không lộ sự tồn tại của tin trong kênh người dùng không thuộc về
   assert(gvMaiPinRes.status === 403 || gvMaiPinRes.status === 404, `GV Mai không thuộc lớp phải bị 403/404 khi ghim tin, nhận ${gvMaiPinRes.status}`);
-  console.log('  ✅ [PASS 1/6] 1. Chặn giảng viên ngoài lớp ghim tin nhắn lớp (403)');
+  console.log('  ✅ [PASS 1/5] 1. Chặn giảng viên ngoài lớp ghim tin nhắn lớp (403)');
 
   console.log('\n--- KHỐI BẢO MẬT 2: Phục vụ tệp đính kèm & Chống Stored XSS ---');
   // 2a. Truy cập tệp đuôi .svg qua /uploads/test.svg -> Phải bị 403
   const svgRes = await request('/uploads/test.svg');
   assert(svgRes.status === 403, `Đuôi SVG qua /uploads phải bị chặn 403, nhận ${svgRes.status}`);
-  console.log('  ✅ [PASS 2/6] 2. Tuyệt đối chặn truy cập file SVG qua /uploads (403)');
+  console.log('  ✅ [PASS 2/5] 2. Tuyệt đối chặn truy cập file SVG qua /uploads (403)');
 
   // 2b. Upload avatar với định dạng SVG -> Phải bị từ chối
   const formData = new FormData();
@@ -87,7 +87,7 @@ async function run() {
     body: formData,
   });
   assert(!avatarSvgRes.ok, 'Upload avatar SVG phải bị từ chối');
-  console.log('  ✅ [PASS 3/6] 3. Chặn tải lên ảnh đại diện định dạng SVG để phòng chống Stored XSS');
+  console.log('  ✅ [PASS 3/5] 3. Chặn tải lên ảnh đại diện định dạng SVG để phòng chống Stored XSS');
 
   console.log('\n--- KHỐI BẢO MẬT 3: Kiểm soát quyền thành viên trên REST APIs ---');
   // Tạo nhóm cộng đồng riêng chỉ có SV1
@@ -105,7 +105,7 @@ async function run() {
     headers: { Authorization: `Bearer ${sv2.token}` },
   });
   assert(sv2FilesRes.status === 403 && sv2LinksRes.status === 403, 'Người ngoài phải bị 403 khi xem files/links');
-  console.log('  ✅ [PASS 4/6] 4. Chặn người dùng ngoài kênh xem danh sách tệp đính kèm và liên kết (403)');
+  console.log('  ✅ [PASS 4/5] 4. Chặn người dùng ngoài kênh xem danh sách tệp đính kèm và liên kết (403)');
 
   // Gửi 1 tin trong nhóm bí mật qua Socket.IO (không có REST endpoint cho message:send)
   const socketSv1 = SocketClient(SERVER_URL, {
@@ -134,13 +134,6 @@ async function run() {
   });
   assert(secretMsg?.id, 'secretMsg phải được tạo thành công qua Socket.IO');
 
-  // SV2 thử gọi /api/messages/:id/acks của secretMsg -> Phải bị 403
-  const sv2AcksRes = await request(`/api/messages/${secretMsg.id}/acks`, {
-    headers: { Authorization: `Bearer ${sv2.token}` },
-  });
-  assert(sv2AcksRes.status === 403, 'Người ngoài phải bị 403 khi xem danh sách sinh viên đã đọc (/acks)');
-  console.log('  ✅ [PASS 5/6] 5. Chặn xem thông tin đọc và MSSV (/api/messages/:id/acks) khi không thuộc kênh (403)');
-
   console.log('\n--- KHỐI BẢO MẬT 4: Kiểm tra tính nhất quán dữ liệu channel:read ---');
 
   // SV1 gửi channel:read vào sv1Class nhưng cố tình đính kèm messageId của kênh bí mật (comChannel)
@@ -157,12 +150,12 @@ async function run() {
   });
 
   assert(readRes?.ok === false && readRes?.code === 'INVALID_MESSAGE', 'Phải từ chối messageId không thuộc kênh');
-  console.log('  ✅ [PASS 6/6] 6. Từ chối đồng bộ đã đọc qua socket khi messageId không thuộc channelId');
+  console.log('  ✅ [PASS 5/5] 5. Từ chối đồng bộ đã đọc qua socket khi messageId không thuộc channelId');
 
   socketSv1.disconnect();
 
   console.log('\n======================================================');
-  console.log('📊 KẾT QUẢ KIỂM THỬ BẢO MẬT: 6/6 ĐẠT (0 lỗi)');
+  console.log('📊 KẾT QUẢ KIỂM THỬ BẢO MẬT: 5/5 ĐẠT (0 lỗi)');
   console.log('======================================================\n');
 }
 

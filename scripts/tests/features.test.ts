@@ -203,10 +203,6 @@ async function login(email: string, password = 'SinhVien@123') {
     const videoFiles = await request(`/api/channels/${comId}/files?kind=video`, { headers: { Authorization: `Bearer ${sv1.token}` } });
     assert(videoFiles.ok, '30. Bộ lọc tệp kênh: Chỉ lấy video clip (kind=video)');
 
-    // Báo cáo xác nhận đã đọc
-    const acksRes = await request(`/api/messages/${firstMsg.id}/acks`, { headers: { Authorization: `Bearer ${sv1.token}` } });
-    assert(acksRes.ok && typeof acksRes.data.total === 'number', '31. Xem danh sách & tỷ lệ xác nhận đã đọc của tin nhắn');
-
     // Xoá tin nhắn
     const delMsgRes = await request(`/api/messages/${firstMsg.id}`, {
       method: 'DELETE',

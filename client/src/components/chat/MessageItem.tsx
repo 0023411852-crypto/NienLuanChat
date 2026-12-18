@@ -15,7 +15,6 @@ export interface MessageActions {
   onEdit: (m: UiMessage, content: string) => Promise<boolean>;
   onDelete: (m: UiMessage) => void;
   onAck?: (m: UiMessage) => void;
-  onShowAcks?: (m: UiMessage) => void;
   onJump: (messageId: string) => void;
   onRetry: (m: UiMessage) => void;
   onDiscard: (m: UiMessage) => void;
@@ -34,21 +33,29 @@ function StatusBadge({ m }: { m: UiMessage }) {
   // Chỉ hiện "Đã gửi" khi server đã cấp seq cho tin
   if (!(m.seq > 0)) return null;
 
-  // Đã có người nhận/xem (bất kỳ ai khác người gửi đã đọc)
-  const isReceived = (m.ackUserIds || []).some((id) => id !== m.senderId);
+  // ✓✓ xanh: có người khác đã XEM; ✓✓ xám: đã tới máy người nhận nhưng chưa xem
+  const isRead = (m.readUserIds || []).some((id) => id !== m.senderId);
+  const isReceived = isRead || (m.ackUserIds || []).some((id) => id !== m.senderId);
 
+  if (isRead) {
+    return (
+      <span className="inline-flex items-center gap-1 text-sky-500 dark:text-sky-400" title="Đã xem">
+        <DoubleCheckIcon className="h-3.5 w-3.5" /> Đã xem
+      </span>
+    );
+  }
   if (isReceived) {
     return (
-      <span className="inline-flex items-center text-sky-500 dark:text-sky-400" title="Đã nhận">
-        <DoubleCheckIcon className="h-3.5 w-3.5" />
+      <span className="inline-flex items-center gap-1 text-slate-400 dark:text-slate-500" title="Đã nhận">
+        <DoubleCheckIcon className="h-3.5 w-3.5" /> Đã nhận
       </span>
     );
   }
 
   // 1 dấu tích: Đã gửi đến máy chủ
   return (
-    <span className="inline-flex items-center text-slate-400 dark:text-slate-500" title="Đã gửi">
-      <CheckIcon className="h-3.5 w-3.5" />
+    <span className="inline-flex items-center gap-1 text-slate-400 dark:text-slate-500" title="Đã gửi">
+      <CheckIcon className="h-3.5 w-3.5" /> Đã gửi
     </span>
   );
 }
@@ -141,6 +148,8 @@ function MessageItem({
   mentioned: boolean; actions: MessageActions; tokens?: string[];
 }) {
   const [editing, setEditing] = useState(false);
+  // Giống Zalo: dấu đã gửi/nhận/xem ẩn, bấm vào tin của mình mới hiện
+  const [showStatus, setShowStatus] = useState(false);
   const [draft, setDraft] = useState(m.content);
   const editRef = useRef<HTMLTextAreaElement>(null);
   const announcement = channel.type === 'ANNOUNCEMENT';
@@ -197,7 +206,14 @@ function MessageItem({
           {!grouped && <Avatar id={m.sender.id} name={m.sender.name} src={m.sender.avatar} size={36} online={online} />}
         </div>
       )}
-      <div className={`flex min-w-0 max-w-[85%] sm:max-w-[75%] md:max-w-[68%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
+      <div
+        className={`flex min-w-0 max-w-[85%] sm:max-w-[75%] md:max-w-[68%] flex-col ${mine ? 'items-end' : 'items-start'}`}
+        onClick={(e) => {
+          if (!mine || !sent || deleted || editing) return;
+          if ((e.target as HTMLElement).closest('button, a, input, textarea, img, video')) return;
+          setShowStatus((v) => !v);
+        }}
+      >
         {!grouped && !mine && (
           <div className={`mb-1 flex items-baseline gap-2 text-xs ${mine ? 'flex-row-reverse' : ''}`}>
             <span className="font-semibold text-slate-700 dark:text-slate-300">{mine ? 'Bạn' : m.sender.name}</span>
@@ -284,7 +300,7 @@ function MessageItem({
           <span className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{fmtTime(m.createdAt)}</span>
         )}
 
-        {mine && (
+        {mine && (m.status !== 'sent' || showStatus) && (
           <div className="mt-0.5 flex items-center gap-2 text-[11px]">
             <StatusBadge m={m} />
             {m.status === 'failed' && (

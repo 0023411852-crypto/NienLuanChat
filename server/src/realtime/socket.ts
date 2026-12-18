@@ -89,7 +89,7 @@ io.on('connection', (socket: Socket) => {
     const r = await markRead(user, msg.channelId, { messageId: msg.id }); // chỉ tiến, không lùi con trỏ
     if (!r.ok) return r;
     const readers = await prisma.channelMember.findMany({ where: { channelId: msg.channelId, lastReadSeq: { gte: msg.seq } }, select: { userId: true } });
-    const formatted = { ...formatMessage(msg), ackUserIds: readers.map((x) => x.userId) };
+    const formatted = { ...formatMessage(msg), ackUserIds: readers.map((x) => x.userId), readUserIds: readers.map((x) => x.userId) };
     io.to(`channel:${msg.channelId}`).emit('message:updated', formatted);
     return { status: 200, ok: true, message: formatted };
   });

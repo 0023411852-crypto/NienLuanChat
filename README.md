@@ -63,7 +63,7 @@ Nhắn tin **thời gian thực**, **đồng bộ trạng thái đã đọc** tr
 | Tìm kiếm tin nhắn (không dấu) ![](docs/screenshots/m2-search-results.png) | Tìm kiếm tệp ![](docs/screenshots/m2-search-files.png) |
 | Nhảy tới tin từ kết quả tìm kiếm ![](docs/screenshots/m2-jump-to-message.png) | Thông báo toast ![](docs/screenshots/m2-notification-toast.png) |
 | Quản trị — Tổng quan ![](docs/screenshots/m2-admin-dashboard.png) | Quản trị — Người dùng ![](docs/screenshots/m2-admin-users.png) |
-| Quản trị — Thành viên kênh ![](docs/screenshots/m2-admin-channel-members.png) | Xác nhận đã đọc thông báo ![](docs/screenshots/m2-announcement-acks.png) |
+| Quản trị — Thành viên kênh ![](docs/screenshots/m2-admin-channel-members.png) | Gửi tệp khi mất mạng ![](docs/screenshots/m2-offline-attachment.png) |
 | Gửi tệp khi mất mạng ![](docs/screenshots/m2-offline-attachment.png) | |
 
 ## Cài đặt & chạy trên máy
@@ -238,7 +238,7 @@ NienLuanChat-clone/
         ├── components/
         │   ├── auth/             # LoginPage
         │   ├── layout/           # AppLayout, NavRail, Sidebar, RightPanel, ToastContainer
-        │   ├── chat/             # ChannelView, MessageList, MessageItem, MessageComposer, AttachmentView, FormattedText, ReadReceiptsModal
+        │   ├── chat/             # ChannelView, MessageList, MessageItem, MessageComposer, AttachmentView, FormattedText
         │   ├── contacts/         # ContactsView, ContactCardModal, NewDirectMessageModal
         │   ├── channels/         # CreateCommunityModal, EditChannelModal, EditChannelAvatarModal, MembersModal
         │   ├── search/           # SearchModal
@@ -303,7 +303,7 @@ Hệ thống cung cấp API tìm kiếm `/api/search`, `/api/search/messages` v�
 | GET | `/api/channels/:id/messages?around=<messageId>` | Ngữ cảnh quanh một tin (nhảy tới tin) |
 | PATCH · DELETE | `/api/messages/:id` | Sửa · xoá tin |
 | POST | `/api/messages/:id/pin` · GET `/api/channels/:id/pins` | Ghim/bỏ ghim `{ pinned }` · danh sách tin ghim |
-| POST · GET | `/api/messages/:id/ack` · `/api/messages/:id/acks` | Xác nhận đã đọc · danh sách đã/chưa xác nhận |
+| POST | `/api/messages/:id/ack` | Xác nhận đã đọc |
 | PATCH | `/api/channels/:id/settings` | Mức thông báo `{ notifyLevel }` |
 | POST | `/api/channels/:id/uploads` | Tải tệp lên (multipart, trường `file`, tuỳ chọn `clientId`) → `{ attachment }`; lặp cùng `clientId` trả lại attachment cũ |
 | GET | `/api/files/:id` (`?download=1`) | Xem / tải tệp (chỉ thành viên kênh); tệp thuộc tin đã xoá trả về 404 |

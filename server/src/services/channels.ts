@@ -64,6 +64,7 @@ export function formatMessage(m: any) {
     })),
     mentionAll: !m.deletedAt && Boolean(m.mentionAll),
     ackUserIds: m.ackUserIds || [],
+    readUserIds: m.readUserIds || [],
   };
 }
 

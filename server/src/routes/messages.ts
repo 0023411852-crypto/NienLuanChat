@@ -71,6 +71,7 @@ router.get('/api/channels/:id/messages', requireAuth, async (req: AuthenticatedR
   const formattedMessages = messages.map((m) => ({
     ...formatMessage(m),
     ackUserIds: members.filter((mb) => mb.lastReadSeq >= m.seq || mb.lastDeliveredSeq >= m.seq).map((mb) => mb.userId),
+    readUserIds: members.filter((mb) => mb.lastReadSeq >= m.seq).map((mb) => mb.userId),
   }));
 
   res.json({ messages: formattedMessages, hasMore, hasNewer });
@@ -118,6 +119,7 @@ router.get('/api/channels/:id/pins', requireAuth, async (req: AuthenticatedReque
     return {
       ...formatMessage(m),
       ackUserIds,
+      readUserIds: members.filter((mb) => mb.lastReadSeq >= m.seq).map((mb) => mb.userId),
     };
   });
 
@@ -147,48 +149,6 @@ router.delete('/api/messages/:id', requireAuth, async (req: AuthenticatedRequest
 router.post('/api/channels/:id/read', requireAuth, async (req: AuthenticatedRequest, res) => {
   const { status, ...r } = await markRead(req.user!, req.params.id, { seq: req.body?.maxSeq, messageId: req.body?.messageId });
   res.status(status).json(r);
-});
-
-// Báo cáo xác nhận đã đọc thông báo (Dùng ChannelMember.lastReadSeq theo đề xuất của Thầy)
-router.get('/api/messages/:id/acks', requireAuth, async (req: AuthenticatedRequest, res) => {
-  const msg = await prisma.message.findUnique({
-    where: { id: req.params.id },
-    include: {
-      channel: { include: { members: { include: { user: true } } } },
-    },
-  });
-  if (!msg) return res.status(404).json({ error: 'Tin nhắn không tồn tại' });
-
-  // Kiểm tra quyền: người gọi API phải có quyền xem kênh chứa tin nhắn này
-  const access = await checkChannelAccess(msg.channelId, req.user!.id, req.user!.role);
-  if (!access.canView) {
-    return res.status(403).json({ error: 'Bạn không có quyền xem thông tin đọc tin nhắn của kênh này' });
-  }
-
-  const students = msg.channel.members.filter((m) => m.user.role === 'STUDENT');
-
-  const acked: any[] = [];
-  const pending: any[] = [];
-
-  students.forEach((m) => {
-    const isRead = Boolean(m.lastReadSeq >= msg.seq);
-    const row = {
-      id: m.user.id,
-      name: m.user.name,
-      studentCode: m.user.studentCode,
-      avatar: m.user.avatar,
-      ackedAt: isRead ? (m.lastReadAt?.toISOString() || msg.createdAt.toISOString()) : null,
-      seen: isRead,
-    };
-    if (isRead) acked.push(row);
-    else pending.push(row);
-  });
-
-  res.json({
-    total: students.length,
-    acked,
-    pending,
-  });
 });
 
 export default router;

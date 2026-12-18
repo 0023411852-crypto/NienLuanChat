@@ -64,6 +64,8 @@ export interface Message {
   mentions: { id: string; name: string }[];
   mentionAll: boolean;
   ackUserIds: string[];
+  /** Những người đã XEM tin (dấu ✓✓ xanh); ackUserIds gồm cả người mới nhận */
+  readUserIds?: string[];
 }
 
 /** Tin trên giao diện: có thêm trạng thái gửi */
