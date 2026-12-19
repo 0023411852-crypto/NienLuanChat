@@ -48,6 +48,7 @@ function groupByLetter<T>(items: T[], nameOf: (x: T) => string, sort: SortMode) 
 
 export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaProps) {
   const { state, me } = useChat();
+  const canFilterStudentProfile = me.role === 'ADMIN';
   const [roleFilter, setRoleFilter] = useState<RoleCategory>('ALL');
   const [keyword, setKeyword] = useState('');
   const [sort, setSort] = useState<SortMode>('AZ');
@@ -77,8 +78,10 @@ export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaP
     const p = new URLSearchParams({ page: String(page), pageSize: '50' });
     if (debounced) p.set('q', debounced);
     if (roleFilter !== 'ALL') p.set('role', roleFilter);
-    p.set('adminClass', adminClass.trim());
-    p.set('cohort', cohort.trim());
+    if (canFilterStudentProfile) {
+      p.set('adminClass', adminClass.trim());
+      p.set('cohort', cohort.trim());
+    }
     p.set('sort', sort);
     p.set('online', String(onlineOnly));
     if (classId) p.set('channelId', classId);
@@ -93,7 +96,7 @@ export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaP
       .catch(() => { /* offline: giữ danh sách đang có */ })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [page, debounced, roleFilter, classId, adminClass, cohort, onlineOnly, sort]);
+  }, [page, debounced, roleFilter, classId, adminClass, cohort, onlineOnly, sort, canFilterStudentProfile]);
 
   const classChannels = useMemo(
     () => Object.values(state.channels).filter((c) => c.type === 'CLASS' && !c.archived),
@@ -194,7 +197,7 @@ export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaP
                 <option value="AZ">Tên (A-Z)</option>
                 <option value="ZA">Tên (Z-A)</option>
               </select>
-              {!isGroups && <>
+              {!isGroups && canFilterStudentProfile && <>
                 <input className="w-32 rounded-md border bg-transparent px-2 py-2" value={adminClass} onChange={e=>setAdminClass(e.target.value)} placeholder="Lớp hành chính" />
                 <input className="w-24 rounded-md border bg-transparent px-2 py-2" value={cohort} onChange={e=>setCohort(e.target.value)} placeholder="Khóa" />
               </>}
