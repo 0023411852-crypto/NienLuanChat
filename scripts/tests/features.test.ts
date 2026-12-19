@@ -246,13 +246,13 @@ async function login(email: string, password = 'SinhVien@123') {
     const allUsers = await request('/api/users', { headers: { Authorization: `Bearer ${sv1.token}` } });
     assert(allUsers.ok && Array.isArray(allUsers.data.users), '45. Lấy danh sách thành viên khoa (/api/users)');
 
-    const lookupUsers = await request('/api/admin/user-lookup?q=an', { headers: { Authorization: `Bearer ${sv1.token}` } });
+    const lookupUsers = await request('/api/users/lookup?q=an', { headers: { Authorization: `Bearer ${sv1.token}` } });
     assert(lookupUsers.ok && Array.isArray(lookupUsers.data.users), '46. Tra cứu sinh viên/giảng viên phục vụ thêm vào nhóm');
 
-    const lookupRoleGv = await request('/api/admin/user-lookup?role=LECTURER', { headers: { Authorization: `Bearer ${admin.token}` } });
+    const lookupRoleGv = await request('/api/users/lookup?role=LECTURER', { headers: { Authorization: `Bearer ${admin.token}` } });
     assert(lookupRoleGv.ok && lookupRoleGv.data.users.every((u: any) => u.role === 'LECTURER'), '47. Tra cứu lọc theo vai trò giảng viên');
 
-    const lookupRoleSv = await request('/api/admin/user-lookup?role=STUDENT', { headers: { Authorization: `Bearer ${admin.token}` } });
+    const lookupRoleSv = await request('/api/users/lookup?role=STUDENT', { headers: { Authorization: `Bearer ${admin.token}` } });
     assert(lookupRoleSv.ok && lookupRoleSv.data.users.every((u: any) => u.role === 'STUDENT'), '48. Tra cứu lọc theo vai trò sinh viên');
 
     // Quản lý thành viên kênh & Điều hành
@@ -531,7 +531,7 @@ async function login(email: string, password = 'SinhVien@123') {
     assert(adminUsersPage2.ok, '90. Phân trang trang quản trị người dùng (page=2, pageSize=5)');
 
     // Kiểm tra tra cứu người dùng theo MSSV
-    const lookupMssv = await request('/api/admin/user-lookup?q=B2101234', { headers: { Authorization: `Bearer ${admin.token}` } });
+    const lookupMssv = await request('/api/users/lookup?q=B2101234', { headers: { Authorization: `Bearer ${admin.token}` } });
     assert(lookupMssv.ok && lookupMssv.data.users.some((u: any) => u.studentCode === 'B2101234'), '91. Tra cứu chính xác sinh viên theo Mã Số Sinh Viên (MSSV)');
 
     // Kiểm tra tính toàn vẹn phiên làm việc

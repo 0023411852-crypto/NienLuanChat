@@ -8,7 +8,7 @@ import MembersModal from '../channels/MembersModal';
 import UserPicker, { type LookupUser } from '../common/UserPicker';
 
 interface AdminChannel {
-  id: string; type: 'CLASS' | 'ANNOUNCEMENT'; name: string; courseCode: string | null; description: string | null;
+  id: string; type: 'CLASS' | 'ANNOUNCEMENT'; name: string; courseCode: string | null; semester?: string | null; academicYear?: string | null; description: string | null;
   archived: boolean; createdAt: string; memberCount: number; messageCount: number;
   managers: { id: string; name: string; role: string }[];
 }
@@ -17,6 +17,8 @@ function ChannelForm({ channel, isAdmin, onClose, onSaved }: { channel?: AdminCh
   const [type, setType] = useState<'CLASS' | 'ANNOUNCEMENT'>(channel?.type ?? 'CLASS');
   const [name, setName] = useState(channel?.name ?? '');
   const [courseCode, setCourseCode] = useState(channel?.courseCode ?? '');
+  const [semester, setSemester] = useState(channel?.semester ?? '');
+  const [academicYear, setAcademicYear] = useState(channel?.academicYear ?? '');
   const [description, setDescription] = useState(channel?.description ?? '');
   const [owners, setOwners] = useState<LookupUser[]>([]);
   const [addAll, setAddAll] = useState(false);
@@ -27,12 +29,12 @@ function ChannelForm({ channel, isAdmin, onClose, onSaved }: { channel?: AdminCh
       if (channel) {
         await api(`/api/admin/channels/${channel.id}`, {
           method: 'PATCH',
-          json: { name, description: description || null, ...(isAdmin ? { courseCode: courseCode || null } : {}) },
+          json: { name, description: description || null, ...(isAdmin ? { courseCode: courseCode || null, semester: semester || null, academicYear: academicYear || null } : {}) },
         });
       } else {
         await api('/api/admin/channels', {
           method: 'POST',
-          json: { type, name, courseCode: courseCode || undefined, description: description || undefined, ownerIds: owners.map((o) => o.id), addAllUsers: addAll },
+          json: { type, name, courseCode: courseCode || undefined, semester: semester || undefined, academicYear: academicYear || undefined, description: description || undefined, ownerIds: owners.map((o) => o.id), addAllUsers: addAll },
         });
       }
       onSaved();
@@ -62,6 +64,18 @@ function ChannelForm({ channel, isAdmin, onClose, onSaved }: { channel?: AdminCh
           <label className="col-span-2 block">
             <span className="mb-1 block text-xs font-semibold text-slate-600">Tên kênh *</span>
             <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Lập trình căn bản - Nhóm 01" />
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-slate-600">Học kỳ</span>
+            <select className={inputCls} value={semester} disabled={!!channel && !isAdmin} onChange={(e) => setSemester(e.target.value)}>
+              <option value="">— Chưa chọn —</option><option value="1">Học kỳ 1</option><option value="2">Học kỳ 2</option><option value="Hè">Học kỳ hè</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-slate-600">Năm học</span>
+            <input className={inputCls} value={academicYear} disabled={!!channel && !isAdmin} onChange={(e) => setAcademicYear(e.target.value)} placeholder="2026-2027" />
           </label>
         </div>
         <label className="block">
@@ -99,6 +113,8 @@ export default function ChannelAdmin() {
   const isAdmin = me.role === 'ADMIN';
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
+  const [term, setTerm] = useState('');
+  const [year, setYear] = useState('');
   const [archived, setArchived] = useState('false');
   const [list, setList] = useState<AdminChannel[] | null>(null);
   const [edit, setEdit] = useState<AdminChannel | 'new' | null>(null);
@@ -106,12 +122,12 @@ export default function ChannelAdmin() {
   const [del, setDel] = useState<AdminChannel | null>(null);
 
   const load = useCallback(() => {
-    const p = new URLSearchParams({ archived });
+    const p = new URLSearchParams({ archived, semester: term, academicYear: year });
     if (q.trim()) p.set('q', q.trim());
     if (type) p.set('type', type);
     api<{ channels: AdminChannel[] }>(`/api/admin/channels?${p}`).then((r) => setList(r.channels)).catch((e) => toast.push({ kind: 'error', title: e.message }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, type, archived]);
+  }, [q, type, archived, term, year]);
   useEffect(() => {
     const t = window.setTimeout(load, 200);
     return () => window.clearTimeout(t);
@@ -150,6 +166,10 @@ export default function ChannelAdmin() {
             <option value="">Mọi loại kênh</option><option value="CLASS">Lớp học phần</option><option value="ANNOUNCEMENT">Thông báo</option>
           </select>
         )}
+        <select className={sel} value={term} onChange={e=>setTerm(e.target.value)}>
+          <option value="">Mọi học kỳ</option>{['1','2','Hè'].map(t=><option key={t} value={t}>HK {t}</option>)}
+        </select>
+        <input className={sel} value={year} onChange={e=>setYear(e.target.value)} placeholder="Năm học 2026-2027" />
         <select className={sel} value={archived} onChange={(e) => setArchived(e.target.value)}>
           <option value="false">Đang hoạt động</option><option value="true">Đã lưu trữ</option><option value="all">Tất cả</option>
         </select>
@@ -164,7 +184,7 @@ export default function ChannelAdmin() {
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold text-slate-800">{c.courseCode && <span className="text-sky-700">{c.courseCode} </span>}{c.name}</p>
-                <p className="truncate text-xs text-slate-500">{c.description || (c.type === 'ANNOUNCEMENT' ? 'Kênh thông báo' : 'Lớp học phần')}</p>
+                <p className="truncate text-xs text-slate-500">{[c.semester ? (c.semester === 'Hè' ? 'HK hè' : `HK${c.semester}`) : '', c.academicYear].filter(Boolean).join(' · ') || c.description || (c.type === 'ANNOUNCEMENT' ? 'Kênh thông báo' : 'Lớp học phần')}</p>
               </div>
               {c.archived && <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">LƯU TRỮ</span>}
             </div>
@@ -175,9 +195,9 @@ export default function ChannelAdmin() {
             <p className="mt-1 truncate text-xs text-slate-500">Phụ trách: {c.managers?.map((m) => m.name).join(', ') || '—'}</p>
             <div className="mt-4 flex flex-wrap gap-1 border-t border-slate-100 pt-3">
               <button className={btn.ghost} onClick={() => setMembers(c.id)}>Thành viên</button>
-              <button className={btn.ghost} onClick={() => setEdit(c)}>Sửa</button>
+              {isAdmin && <button className={btn.ghost} onClick={() => setEdit(c)}>Sửa</button>}
               {isAdmin && <button className={btn.ghost} onClick={() => setArchive(c, !c.archived)}>{c.archived ? 'Khôi phục' : 'Lưu trữ'}</button>}
-              <button className={`${btn.ghost} ml-auto text-rose-600`} onClick={() => setDel(c)}>Giải tán</button>
+              {isAdmin && <button className={`${btn.ghost} ml-auto text-rose-600`} onClick={() => setDel(c)}>Giải tán</button>}
             </div>
           </div>
         ))}

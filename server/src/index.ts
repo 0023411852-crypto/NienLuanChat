@@ -55,6 +55,7 @@ app.use('/api', (_req, res) => {
 // Error middleware: lỗi chuẩn hoá, không lộ stack / thông điệp nội bộ ra client
 app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   if (res.headersSent) return;
+  if (err?.code === 'P2002') return res.status(409).json({error:'Dữ liệu đã tồn tại', code:'CONFLICT'});
   if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Dữ liệu gửi lên quá lớn', code: 'BAD_REQUEST' });
   if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'JSON không hợp lệ', code: 'BAD_REQUEST' });
   if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Tệp vượt quá dung lượng cho phép', code: 'FILE_TOO_LARGE' });

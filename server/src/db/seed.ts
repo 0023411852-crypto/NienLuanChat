@@ -125,6 +125,8 @@ async function main() {
       type: 'CLASS',
       name: 'Phát triển ứng dụng Web',
       courseCode: 'CT299-01',
+      semester: '1',
+      academicYear: '2026-2027',
       description: 'Lớp học phần Phát triển ứng dụng Web - Học kỳ 1, Phòng thực hành Lab 02.',
       members: {
         create: [
@@ -145,6 +147,8 @@ async function main() {
       type: 'CLASS',
       name: 'Cấu trúc dữ liệu & Giải thuật',
       courseCode: 'CT177-02',
+      semester: '1',
+      academicYear: '2026-2027',
       description: 'Lớp học phần Cấu trúc dữ liệu và giải thuật - Giảng viên phụ trách: TS. Phạm Thị Mai.',
       members: {
         create: [

@@ -198,12 +198,38 @@ async function main() {
     }
     ok('Hai phiên cùng hoạt động và đồng bộ đã đọc qua Socket và REST');
     const current = await api('/api/contacts', firstSession.token);
-    const legacy = await api('/api/friends', second.token);
     assert.strictEqual(current.status, 200);
-    assert.strictEqual(legacy.status, 200);
     assert(current.data.contacts.some((u: any) => u.id === gv.user.id));
-    assert.deepStrictEqual(legacy.data.friends, current.data.contacts);
-    ok('Danh bạ tương thích với giao diện cũ và mới');
+    assert(current.data.contacts.length <= current.data.pageSize);
+    const secondPage = await api('/api/contacts?pageSize=1&page=2', sv.token);
+    assert.equal(secondPage.data.contacts.length, 1);
+    assert.equal(secondPage.data.contacts[0].id, current.data.contacts[1].id);
+    ok('Danh bạ phân trang');
+
+    const admin = await login('admin@khoachat.edu.vn', 'Admin@123');
+    const other = await login('gv.mai@khoachat.edu.vn','GiangVien@123');
+    const post = (path:string, body:object) => api(path,admin.token,{method:'POST',body:JSON.stringify(body)});
+    assert.equal((await api('/api/admin/overview',sv.token)).status,403);
+    assert.equal((await api('/api/admin/overview',admin.token)).status,200);
+    ok('Chỉ quản trị viên xem tổng quan');
+    const members = '/api/admin/channels/'+cls.id+'/members';
+    assert.equal((await post(members,{userIds:[other.user.id]})).status,200);
+    assert.equal((await api(members,other.token)).status,403);
+    assert.equal((await api(members,gv.token)).status,200);
+    assert.equal((await api(members,sv.token)).status,403);
+    ok('Giảng viên tham gia lớp không tự động được quản lý');
+    const code = 'QA'+Date.now();
+    const user = {name:'Kiểm thử',email:code+'@example.org',studentCode:code,adminClass:'QA01',cohort:'K50'};
+    assert.equal((await post('/api/admin/users',user)).status,200);
+    assert.equal((await post('/api/admin/users',{...user,email:'x'+user.email,studentCode:' '+code.toLowerCase()})).status,409);
+    assert.equal((await api('/api/admin/users/'+sv.user.id,admin.token,{method:'PATCH',body:JSON.stringify({studentCode:code})})).status,409);
+    const csv = await post('/api/admin/users/import',{csv:'x'+user.email+',Test,'+code});
+    assert.equal(csv.data.created,0);
+    assert.equal(csv.data.skipped.length,1);
+    ok('MSSV duy nhất khi tạo, sửa và nhập CSV');
+    const filtered = await api('/api/contacts?adminClass=QA01&cohort=K50&q='+code,sv.token);
+    assert.equal(filtered.data.total,1);
+    ok('Lọc theo lớp hành chính, khóa và MSSV');
   } finally {
     a.close(); b.close();
   }

@@ -300,6 +300,18 @@ function MessageItem({
           <span className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{fmtTime(m.createdAt)}</span>
         )}
 
+        {announcement && sent && !deleted && (mine || channel.canModerate) && (
+          <details className="mt-1 max-w-xs text-xs text-slate-500" onClick={e=>e.stopPropagation()}>
+            <summary className="cursor-pointer">Sinh viên đã xem / chưa xem</summary>
+            {[true,false].map(seen=>{
+              const students = channel.members.filter(u=>u.role==='STUDENT' && !!m.readUserIds?.includes(u.id)===seen);
+              return <div key={String(seen)} className="mt-1 max-h-40 overflow-auto">
+                <strong>{seen?'Đã xem':'Chưa xem'} ({students.length})</strong>
+                {students.map(u=><div key={u.id}>{u.name}</div>)}
+              </div>;
+            })}
+          </details>
+        )}
         {mine && (m.status !== 'sent' || showStatus) && (
           <div className="mt-0.5 flex items-center gap-2 text-[11px]">
             <StatusBadge m={m} />

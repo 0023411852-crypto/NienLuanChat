@@ -1,4 +1,5 @@
-import { useState, useMemo, type ReactNode } from 'react';
+import { useState, useMemo, useEffect, type ReactNode } from 'react';
+import { api } from '../../lib/api';
 import { useChat } from '../../state/ChatContext';
 import { roleLabel, channelTitle } from '../../lib/format';
 import { unaccent } from '../../lib/text';
@@ -46,36 +47,68 @@ function groupByLetter<T>(items: T[], nameOf: (x: T) => string, sort: SortMode) 
 }
 
 export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaProps) {
-  const { state, contacts, me } = useChat();
+  const { state, me } = useChat();
   const [roleFilter, setRoleFilter] = useState<RoleCategory>('ALL');
   const [keyword, setKeyword] = useState('');
   const [sort, setSort] = useState<SortMode>('AZ');
   const [onlineOnly, setOnlineOnly] = useState(false);
+  const [adminClass, setAdminClass] = useState('');
+  const [cohort, setCohort] = useState('');
+  const [classId, setClassId] = useState('');
 
-  const counts: Record<RoleCategory, number> = useMemo(
-    () => ({
-      ALL: contacts.length,
-      STUDENT: contacts.filter((f) => f.role === 'STUDENT').length,
-      LECTURER: contacts.filter((f) => f.role === 'LECTURER').length,
-      ADMIN: contacts.filter((f) => f.role === 'ADMIN').length,
-      GROUPS: Object.values(state.channels).filter((c) => c.type !== 'DIRECT').length,
-    }),
-    [contacts, state.channels],
+  // Danh bạ tải từng trang từ máy chủ (tìm kiếm + lọc vai trò chạy ở máy chủ, phù hợp khi có hàng nghìn người dùng)
+  const [list, setList] = useState<ContactUser[]>([]);
+  const [roleCounts, setRoleCounts] = useState({ ALL: 0, STUDENT: 0, LECTURER: 0, ADMIN: 0 });
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [debounced, setDebounced] = useState('');
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebounced(keyword.trim()), 250);
+    return () => window.clearTimeout(t);
+  }, [keyword]);
+  useEffect(() => { setPage(1); }, [debounced, roleFilter, classId, adminClass, cohort, onlineOnly, sort]);
+  useEffect(() => {
+    if (roleFilter === 'GROUPS') return;
+    let active = true;
+    setLoading(true);
+    const p = new URLSearchParams({ page: String(page), pageSize: '50' });
+    if (debounced) p.set('q', debounced);
+    if (roleFilter !== 'ALL') p.set('role', roleFilter);
+    p.set('adminClass', adminClass.trim());
+    p.set('cohort', cohort.trim());
+    p.set('sort', sort);
+    p.set('online', String(onlineOnly));
+    if (classId) p.set('channelId', classId);
+    api<{ contacts: ContactUser[]; total: number; hasMore: boolean; counts: typeof roleCounts }>(`/api/contacts?${p}`)
+      .then((r) => {
+        if (!active) return;
+        setList((prev) => (page === 1 ? r.contacts : [...prev, ...r.contacts]));
+        setTotal(r.total);
+        setHasMore(r.hasMore);
+        setRoleCounts(r.counts);
+      })
+      .catch(() => { /* offline: giữ danh sách đang có */ })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [page, debounced, roleFilter, classId, adminClass, cohort, onlineOnly, sort]);
+
+  const classChannels = useMemo(
+    () => Object.values(state.channels).filter((c) => c.type === 'CLASS' && !c.archived),
+    [state.channels],
   );
 
-  const filteredMembers = useMemo(() => {
-    let base = contacts;
-    if (roleFilter !== 'ALL' && roleFilter !== 'GROUPS') base = contacts.filter((f) => f.role === roleFilter);
-    if (onlineOnly) base = base.filter((f) => !!state.online[f.id]);
-    const q = unaccent(keyword.trim());
-    if (!q) return base;
-    return base.filter(
-      (f) =>
-        unaccent(f.name).includes(q) ||
-        unaccent(f.email).includes(q) ||
-        (f.studentCode && unaccent(f.studentCode).includes(q)),
-    );
-  }, [contacts, keyword, roleFilter, onlineOnly, state.online]);
+  const counts: Record<RoleCategory, number> = useMemo(
+    () => ({ ...roleCounts, GROUPS: Object.values(state.channels).filter((c) => c.type !== 'DIRECT').length }),
+    [roleCounts, state.channels],
+  );
+
+  const filteredMembers = useMemo(
+    () => (onlineOnly ? list.filter((f) => !!state.online[f.id]) : list),
+    [list, onlineOnly, state.online],
+  );
 
   const groups = useMemo(() => {
     const q = unaccent(keyword.trim());
@@ -86,7 +119,7 @@ export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaP
 
   const isGroups = roleFilter === 'GROUPS';
   const current = MENU.find((m) => m.key === roleFilter)!;
-  const shownCount = isGroups ? groups.length : filteredMembers.length;
+  const shownCount = isGroups ? groups.length : onlineOnly ? filteredMembers.length : total;
 
   const memberSections = useMemo(() => groupByLetter(filteredMembers, (f) => f.name, sort), [filteredMembers, sort]);
   const groupSections = useMemo(() => groupByLetter(groups, (c) => channelTitle(c, me), sort), [groups, sort, me]);
@@ -161,6 +194,21 @@ export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaP
                 <option value="AZ">Tên (A-Z)</option>
                 <option value="ZA">Tên (Z-A)</option>
               </select>
+              {!isGroups && <>
+                <input className="w-32 rounded-md border bg-transparent px-2 py-2" value={adminClass} onChange={e=>setAdminClass(e.target.value)} placeholder="Lớp hành chính" />
+                <input className="w-24 rounded-md border bg-transparent px-2 py-2" value={cohort} onChange={e=>setCohort(e.target.value)} placeholder="Khóa" />
+              </>}
+              {!isGroups && classChannels.length > 0 && (
+                <select
+                  value={classId}
+                  onChange={(e) => setClassId(e.target.value)}
+                  className="max-w-[220px] cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none dark:border-[#3A3F46] dark:bg-[#2A2E34] dark:text-slate-200"
+                  title="Lọc thành viên cùng lớp học phần"
+                >
+                  <option value="">Mọi lớp học phần</option>
+                  {classChannels.map((c) => <option key={c.id} value={c.id}>{channelTitle(c, me)}</option>)}
+                </select>
+              )}
               {!isGroups && (
                 <select
                   value={onlineOnly ? 'online' : 'all'}
@@ -227,6 +275,7 @@ export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaP
                           <p className="truncate text-[15px] font-medium text-slate-900 dark:text-white">{f.name}</p>
                           <p className="truncate text-[13px] text-slate-500 dark:text-slate-400">
                             {roleLabel[f.role]} · {f.studentCode ? `MSSV ${f.studentCode}` : f.email}
+                            {f.adminClass && ' · '+f.adminClass}{f.cohort && ' · '+f.cohort}
                             {state.online[f.id] ? ' · Đang hoạt động' : ''}
                           </p>
                         </div>
@@ -242,6 +291,13 @@ export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaP
                     ))}
                   </div>
                 ))}
+                {hasMore && (
+                  <div className="px-3 pt-3">
+                    <button type="button" disabled={loading} onClick={() => setPage((n) => n + 1)} className="w-full rounded-md border border-slate-300 py-2 text-sm font-medium text-sky-600 hover:bg-slate-50 disabled:opacity-60 dark:border-[#3A3F46] dark:hover:bg-white/5">
+                      {loading ? 'Đang tải...' : 'Xem thêm'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

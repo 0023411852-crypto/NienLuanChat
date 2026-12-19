@@ -86,6 +86,13 @@ export default function EditAvatarModal({ me, onClose, onUpdated }: {
         </div>
         <div className="w-full text-center">
           <p className="font-semibold text-slate-800 dark:text-slate-100">{me.name}</p>
+          {me.role === 'STUDENT' && (
+            <div className="mt-1 text-sm text-slate-500 dark:text-slate-300">
+              {me.studentCode && <p>MSSV {me.studentCode}</p>}
+              {me.adminClass && <p>Lớp hành chính {me.adminClass}</p>}
+              {me.cohort && <p>Khóa {me.cohort}</p>}
+            </div>
+          )}
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Chọn ảnh JPG, PNG hoặc WebP, tối đa 5MB.</p>
         </div>
         <label className={`${btn.secondary} flex w-full cursor-pointer items-center justify-center gap-2`}>

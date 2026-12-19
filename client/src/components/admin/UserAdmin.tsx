@@ -9,7 +9,7 @@ import { LockIcon, PlusIcon, SearchIcon, UploadIcon } from '../common/Icons';
 import Modal, { btn, inputCls } from '../common/Modal';
 
 export interface AdminUser {
-  id: string; email: string; name: string; role: Role; studentCode: string | null; avatar: string | null;
+  id: string; email: string; name: string; role: Role; studentCode: string | null; adminClass?: string | null; cohort?: string | null; avatar: string | null;
   locked: boolean; lastSeenAt: string | null; createdAt: string; online: boolean;
   _count?: { messages?: number; memberships?: number };
 }
@@ -54,7 +54,7 @@ function PasswordNotice({ email, password, onClose }: { email: string; password:
 }
 
 function UserForm({ user, onClose, onSaved }: { user?: AdminUser; onClose: () => void; onSaved: (pw?: { email: string; password: string }) => void }) {
-  const [f, setF] = useState({ name: user?.name ?? '', email: user?.email ?? '', role: user?.role ?? ('STUDENT' as Role), studentCode: user?.studentCode ?? '', password: '' });
+  const [f, setF] = useState({ name: user?.name ?? '', email: user?.email ?? '', role: user?.role ?? ('STUDENT' as Role), studentCode: user?.studentCode ?? '', adminClass: user?.adminClass ?? '', cohort: user?.cohort ?? '', password: '' });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
@@ -63,12 +63,12 @@ function UserForm({ user, onClose, onSaved }: { user?: AdminUser; onClose: () =>
     setErr(null);
     try {
       if (user) {
-        await api(`/api/admin/users/${user.id}`, { method: 'PATCH', json: { name: f.name, email: f.email, role: f.role, studentCode: f.studentCode || null } });
+        await api(`/api/admin/users/${user.id}`, { method: 'PATCH', json: { name: f.name, email: f.email, role: f.role, studentCode: f.studentCode || null, adminClass: f.adminClass || null, cohort: f.cohort || null } });
         onSaved();
       } else {
         const r = await api<{ password?: string }>('/api/admin/users', {
           method: 'POST',
-          json: { name: f.name, email: f.email, role: f.role, studentCode: f.studentCode || undefined, password: f.password || undefined },
+          json: { name: f.name, email: f.email, role: f.role, studentCode: f.studentCode || undefined, adminClass: f.adminClass || undefined, cohort: f.cohort || undefined, password: f.password || undefined },
         });
         onSaved(r.password ? { email: f.email, password: r.password } : undefined);
       }
@@ -93,6 +93,8 @@ function UserForm({ user, onClose, onSaved }: { user?: AdminUser; onClose: () =>
           </select>
         </Field>
         <Field label="Mã số sinh viên"><input className={inputCls} value={f.studentCode} onChange={set('studentCode')} placeholder="B2100001" /></Field>
+        <Field label="Lớp hành chính"><input className={inputCls} value={f.adminClass} onChange={set('adminClass')} placeholder="DH21TIN" /></Field>
+        <Field label="Khóa"><input className={inputCls} value={f.cohort} onChange={set('cohort')} placeholder="K21" /></Field>
         {!user && (
           <div className="col-span-2">
             <Field label="Mật khẩu (để trống để tạo ngẫu nhiên)"><input className={inputCls} value={f.password} onChange={set('password')} type="text" /></Field>
@@ -105,7 +107,7 @@ function UserForm({ user, onClose, onSaved }: { user?: AdminUser; onClose: () =>
 }
 
 function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [csv, setCsv] = useState('email,name,studentCode\n');
+  const [csv, setCsv] = useState('email,name,studentCode,adminClass,cohort\n');
   const [pw, setPw] = useState('SinhVien@123');
   const [channelId, setChannelId] = useState('');
   const [channels, setChannels] = useState<{ id: string; name: string; courseCode: string | null }[]>([]);
@@ -127,7 +129,7 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
   };
   return (
     <Modal title="Nhập sinh viên từ CSV" onClose={onClose} width="max-w-2xl" footer={<><button className={btn.ghost} onClick={onClose}>Đóng</button><button className={btn.primary} onClick={run}>Nhập</button></>}>
-      <p className="mb-3 text-xs text-slate-500">Mỗi dòng: <code>email,họ tên,MSSV[,mật khẩu][,vai trò]</code>. Dòng tiêu đề (có cột <code>email</code>) là tuỳ chọn. Hỗ trợ dấu phẩy hoặc chấm phẩy (Excel).</p>
+      <p className="mb-3 text-xs text-slate-500">Mỗi dòng: <code>email,họ tên,MSSV[,lớp hành chính][,khóa]</code>. Dòng tiêu đề (có cột <code>email</code>) là tuỳ chọn. Hỗ trợ dấu phẩy hoặc chấm phẩy (Excel).</p>
       <div className="mb-3 flex items-center gap-3">
         <label className={`${btn.secondary} flex cursor-pointer items-center gap-2`}>
           <UploadIcon /> Chọn tệp .csv
@@ -166,6 +168,8 @@ export default function UserAdmin() {
   const [q, setQ] = useState('');
   const [role, setRole] = useState('');
   const [status, setStatus] = useState('');
+  const [adminClass, setAdminClass] = useState('');
+  const [cohort, setCohort] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ users: AdminUser[]; total: number; pageSize: number } | null>(null);
   const [edit, setEdit] = useState<AdminUser | 'new' | null>(null);
@@ -177,10 +181,12 @@ export default function UserAdmin() {
     const p = new URLSearchParams({ page: String(page), pageSize: '15' });
     if (q.trim()) p.set('q', q.trim());
     if (role) p.set('role', role);
+    if (adminClass.trim()) p.set('adminClass', adminClass.trim());
+    if (cohort.trim()) p.set('cohort', cohort.trim());
     if (status) p.set('locked', status === 'locked' ? 'true' : 'false');
     api<{ users: AdminUser[]; total: number; pageSize: number }>(`/api/admin/users?${p}`).then(setData).catch((e) => toast.push({ kind: 'error', title: e.message }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, role, status, page]);
+  }, [q, role, status, adminClass, cohort, page]);
   useEffect(() => {
     const t = window.setTimeout(load, 200);
     return () => window.clearTimeout(t);
@@ -221,6 +227,8 @@ export default function UserAdmin() {
         <select className={sel} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
           <option value="">Mọi trạng thái</option><option value="active">Đang hoạt động</option><option value="locked">Đã khoá</option>
         </select>
+        <input value={adminClass} onChange={(e) => { setAdminClass(e.target.value); setPage(1); }} placeholder="Lớp (DH21TIN)" className={`${sel} w-36`} />
+        <input value={cohort} onChange={(e) => { setCohort(e.target.value); setPage(1); }} placeholder="Khóa (K21)" className={`${sel} w-28`} />
         <div className="ml-auto flex gap-2">
           <button className={`${btn.secondary} flex items-center gap-2`} onClick={() => setImporting(true)}><UploadIcon /> Nhập CSV</button>
           <button className={`${btn.primary} flex items-center gap-2`} onClick={() => setEdit('new')}><PlusIcon /> Thêm người dùng</button>
@@ -230,7 +238,7 @@ export default function UserAdmin() {
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-500">
-            <tr><th className="px-4 py-3">Người dùng</th><th className="px-4 py-3">MSSV</th><th className="px-4 py-3">Vai trò</th><th className="px-4 py-3">Hoạt động</th><th className="px-4 py-3 text-right">Kênh / Tin</th><th className="px-4 py-3 text-right">Thao tác</th></tr>
+            <tr><th className="px-4 py-3">Người dùng</th><th className="px-4 py-3">MSSV</th><th className="px-4 py-3">Lớp / Khóa</th><th className="px-4 py-3">Vai trò</th><th className="px-4 py-3">Hoạt động</th><th className="px-4 py-3 text-right">Kênh / Tin</th><th className="px-4 py-3 text-right">Thao tác</th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {data?.users.map((u) => (
@@ -245,6 +253,7 @@ export default function UserAdmin() {
                   </div>
                 </td>
                 <td className="px-4 py-2.5 font-mono text-xs">{u.studentCode ?? '—'}</td>
+                <td className="px-4 py-2.5 text-xs">{u.adminClass || u.cohort ? [u.adminClass, u.cohort].filter(Boolean).join(' · ') : '—'}</td>
                 <td className="px-4 py-2.5"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${roleColor[u.role]}`}>{roleLabel[u.role]}</span></td>
                 <td className="px-4 py-2.5 text-xs">
                   {u.locked ? <span className="font-semibold text-rose-600">Đã khoá</span> : state.online[u.id] || u.online ? <span className="text-emerald-600">● Trực tuyến</span> : u.lastSeenAt ? fmtShort(u.lastSeenAt) : 'Chưa đăng nhập'}

@@ -134,7 +134,13 @@ router.get('/api/admin/stats', requireAuth, async (req: AuthenticatedRequest, re
   }
 });
 
-router.get('/api/admin/overview', requireAuth, async (_req, res) => {
+/** Chuỗi rỗng / toàn khoảng trắng -> null (để cột unique chỉ ràng buộc khi có giá trị) */
+function cleanStr(v: unknown): string | null {
+  return typeof v === 'string' && v.trim() ? v.trim() : null;
+}
+
+router.get('/api/admin/overview', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (req.user!.role !== 'ADMIN') return res.sendStatus(403);
   const [usersCount, channelsCount, messagesCount] = await Promise.all([
     prisma.user.count(),
     prisma.channel.count(),
@@ -156,11 +162,15 @@ router.get('/api/admin/users', requireAuth, async (req: AuthenticatedRequest, re
   const q = ((req.query.q as string) || '').trim();
   const role = req.query.role as any;
   const locked = req.query.locked === 'true' ? true : req.query.locked === 'false' ? false : undefined;
+  const adminClass = ((req.query.adminClass as string) || '').trim();
+  const cohort = ((req.query.cohort as string) || '').trim();
   const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
   const pageSize = Math.max(1, Math.min(100, parseInt(req.query.pageSize as string, 10) || 15));
 
   const where: any = {};
   if (role) where.role = role;
+  if (adminClass) where.adminClass = { equals: adminClass, mode: 'insensitive' };
+  if (cohort) where.cohort = { equals: cohort, mode: 'insensitive' };
   if (locked !== undefined) where.locked = locked;
   if (q) {
     where.OR = [
@@ -191,6 +201,8 @@ router.get('/api/admin/users', requireAuth, async (req: AuthenticatedRequest, re
     name: u.name,
     role: u.role,
     studentCode: u.studentCode,
+    adminClass: u.adminClass,
+    cohort: u.cohort,
     avatar: u.avatar,
     locked: u.locked,
     lastSeenAt: u.lastSeenAt ? u.lastSeenAt.toISOString() : null,
@@ -206,7 +218,10 @@ router.post('/api/admin/users', requireAuth, async (req: AuthenticatedRequest, r
   if (req.user!.role !== 'ADMIN') {
     return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền tạo người dùng' });
   }
-  const { name, role, studentCode, password } = req.body;
+  const { name, role, password } = req.body;
+  const studentCode = cleanStr(req.body?.studentCode)?.toUpperCase() ?? null;
+  const adminClass = cleanStr(req.body?.adminClass);
+  const cohort = cleanStr(req.body?.cohort);
   const email = normalizeEmail(req.body?.email);
   if (!isValidEmail(email) || typeof name !== 'string' || !name.trim()) {
     return res.status(400).json({ error: 'Email hoặc tên không hợp lệ', code: 'BAD_REQUEST' });
@@ -217,13 +232,18 @@ router.post('/api/admin/users', requireAuth, async (req: AuthenticatedRequest, r
   if (await prisma.user.findUnique({ where: { email } })) {
     return res.status(400).json({ error: 'Email này đã được sử dụng', code: 'BAD_REQUEST' });
   }
+  if (studentCode && (await prisma.user.findFirst({ where: { studentCode: { equals: studentCode, mode: 'insensitive' } } }))) {
+    return res.status(409).json({ error: `MSSV ${studentCode} đã tồn tại`, code: 'DUPLICATE_STUDENT_CODE' });
+  }
   const pw = password || 'KhoaChat@123';
   const user = await prisma.user.create({
     data: {
       name: name.trim(),
       email,
       role: role || 'STUDENT',
-      studentCode: studentCode || null,
+      studentCode,
+      adminClass,
+      cohort,
       password: await hashPassword(pw),
     },
   });
@@ -250,9 +270,18 @@ router.patch('/api/admin/users/:id', requireAuth, async (req: AuthenticatedReque
   if (req.user!.role !== 'ADMIN') {
     return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền chỉnh sửa tài khoản' });
   }
-  const { name, email, role, studentCode, locked } = req.body;
+  const { name, email, role, locked } = req.body;
+  const studentCode = req.body.studentCode !== undefined ? (cleanStr(req.body.studentCode)?.toUpperCase() ?? null) : undefined;
+  const adminClass = req.body.adminClass !== undefined ? cleanStr(req.body.adminClass) : undefined;
+  const cohort = req.body.cohort !== undefined ? cleanStr(req.body.cohort) : undefined;
   if (role !== undefined && !['STUDENT', 'LECTURER', 'ADMIN'].includes(role)) {
     return res.status(400).json({ error: 'Vai trò không hợp lệ', code: 'BAD_REQUEST' });
+  }
+  if (studentCode) {
+    const dup = await prisma.user.findFirst({ where: { studentCode: { equals: studentCode, mode: 'insensitive' } } });
+    if (dup && dup.id !== req.params.id) {
+      return res.status(409).json({ error: `MSSV ${studentCode} đã tồn tại`, code: 'DUPLICATE_STUDENT_CODE' });
+    }
   }
   const user = await prisma.user.update({
     where: { id: req.params.id },
@@ -260,7 +289,9 @@ router.patch('/api/admin/users/:id', requireAuth, async (req: AuthenticatedReque
       name: name !== undefined ? name : undefined,
       email: email !== undefined ? email : undefined,
       role: role !== undefined ? role : undefined,
-      studentCode: studentCode !== undefined ? studentCode : undefined,
+      studentCode,
+      adminClass,
+      cohort,
       locked: locked !== undefined ? locked : undefined,
     },
   });
@@ -287,20 +318,32 @@ router.post('/api/admin/users/import', requireAuth, async (req: AuthenticatedReq
 
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].split(/[,;]/).map((p) => p.trim());
-    if (i === 0 && parts[0].toLowerCase().includes('email')) continue; // header
-    const [email, name, studentCode] = parts;
-    if (!email || !name) {
+    if (i === 0 && parts[0].toLowerCase() === 'email') continue; // header
+    const [rawEmail, name, rawCode, rawClass, rawCohort] = parts;
+    const email = normalizeEmail(rawEmail);
+    const studentCode = cleanStr(rawCode)?.toUpperCase() ?? null;
+    if (!isValidEmail(email) || !name) {
       skipped.push({ line: i + 1, email: email || 'unknown', reason: 'Thiếu email hoặc tên' });
       continue;
     }
     try {
       let u = await prisma.user.findUnique({ where: { email } });
+      if (u && (!channelId || (studentCode && studentCode !== u.studentCode?.trim().toUpperCase()))) {
+        skipped.push({ line: i+1, email, reason: 'Email đã tồn tại hoặc MSSV không khớp' });
+        continue;
+      }
       if (!u) {
+        if (studentCode && (await prisma.user.findFirst({ where: { studentCode: { equals: studentCode, mode: 'insensitive' } } }))) {
+          skipped.push({ line: i + 1, email, reason: `MSSV ${studentCode} đã tồn tại` });
+          continue;
+        }
         u = await prisma.user.create({
           data: {
             email,
             name,
-            studentCode: studentCode || null,
+            studentCode,
+            adminClass: cleanStr(rawClass),
+            cohort: cleanStr(rawCohort),
             role: 'STUDENT',
             password: await hashPassword(pw),
           },
@@ -325,13 +368,12 @@ router.post('/api/admin/users/import', requireAuth, async (req: AuthenticatedReq
 });
 
 router.get('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest, res) => {
-  if (req.user!.role === "STUDENT") return res.status(403).json({error:"Không có quyền quản trị"});
   const type = req.query.type as string | undefined;
   const archived = req.query.archived === 'true' ? true : req.query.archived === 'false' ? false : undefined;
   const q = ((req.query.q as string) || '').trim();
 
-  let where: any = { type: { not: "DIRECT" } };
-  if (type === "DIRECT") return res.status(403).json({error:"Kênh riêng tư"});
+  if (req.user!.role === 'STUDENT' || type === 'DIRECT') return res.sendStatus(403);
+  let where: any = { type: { not: 'DIRECT' } };
   if (type) where.type = type;
   if (archived !== undefined) where.archived = archived;
   if (q) {
@@ -340,10 +382,17 @@ router.get('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest,
       { courseCode: { contains: q, mode: 'insensitive' } },
     ];
   }
+  const semester = ((req.query.semester as string) || '').trim();
+  const academicYear = ((req.query.academicYear as string) || '').trim();
+  if (semester) where.semester = semester;
+  if (academicYear) where.academicYear = academicYear;
 
   // Nếu người gọi là LECTURER, chỉ hiện các kênh họ quản lý hoặc làm thành viên
   if (req.user!.role === 'LECTURER') {
-    where.members = { some: { userId: req.user!.id } };
+    where.AND = [{ OR: [
+      { type: 'CLASS', members: { some: { userId: req.user!.id, role: 'OWNER' } } },
+      { type: { not: 'CLASS' }, members: { some: { userId: req.user!.id, role: { in: ['OWNER', 'MODERATOR'] } } } }
+    ] }];
   }
 
   const rawChannels = await prisma.channel.findMany({
@@ -360,13 +409,15 @@ router.get('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest,
     type: c.type,
     name: c.name,
     courseCode: c.courseCode,
+    semester: c.semester,
+    academicYear: c.academicYear,
     description: c.description,
     archived: c.archived,
     createdAt: c.createdAt.toISOString(),
     memberCount: c._count.members,
     messageCount: c._count.messages,
     managers: c.members
-      .filter((m) => m.role === 'OWNER' || m.role === 'MODERATOR')
+      .filter((m) => c.type === 'CLASS' ? m.user.role === 'LECTURER' && m.role === 'OWNER' : m.role === 'OWNER' || m.role === 'MODERATOR')
       .map((m) => ({ id: m.user.id, name: m.user.name, role: m.role })),
   }));
 
@@ -374,14 +425,26 @@ router.get('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest,
 });
 
 router.post('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest, res) => {
-  if (req.user!.role !== "ADMIN") return res.status(403).json({error:"Chỉ quản trị viên được tạo kênh chính thức"});
+  // Chỉ quản trị viên được tạo kênh lớp/thông báo (kênh cộng đồng do người dùng tự tạo qua /api/channels/community)
+  if (req.user!.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền tạo kênh', code: 'FORBIDDEN' });
+  }
   const { type, name, courseCode, description, ownerIds, addAllUsers } = req.body;
-  if (!["CLASS","ANNOUNCEMENT"].includes(type ?? "CLASS")) return res.status(400).json({error:"Loại kênh không hợp lệ"});
+  if (!['CLASS','ANNOUNCEMENT'].includes(type ?? 'CLASS')) return res.sendStatus(400);
+  if ((type ?? 'CLASS') === 'CLASS' && ownerIds !== undefined) {
+    if (!Array.isArray(ownerIds) || ownerIds.some(id => typeof id !== 'string') ||
+        await prisma.user.count({where:{id:{in:ownerIds},role:'LECTURER',locked:false}}) !== ownerIds.length)
+      return res.status(400).json({error:'Chọn giảng viên phụ trách hợp lệ'});
+  }
+  const semester = req.body.semester ? String(req.body.semester).trim() : null;
+  const academicYear = req.body.academicYear ? String(req.body.academicYear).trim() : null;
   const channel = await prisma.channel.create({
     data: {
       type: type || 'CLASS',
       name,
       courseCode: courseCode || null,
+      semester,
+      academicYear,
       description: description || null,
       members: {
         create: [
@@ -409,15 +472,24 @@ router.post('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest
 });
 
 router.patch('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
-  const access = await checkChannelAccess(req.params.id, req.user!.id, req.user!.role);
-  if (!access.canManage || (access.channel?.type !== "COMMUNITY" && req.user!.role !== "ADMIN")) return res.status(403).json({error:"Không có quyền sửa kênh"});
   const { name, description, courseCode, archived } = req.body;
+  const semester = req.body.semester !== undefined ? (req.body.semester ? String(req.body.semester).trim() : null) : undefined;
+  const academicYear = req.body.academicYear !== undefined ? (req.body.academicYear ? String(req.body.academicYear).trim() : null) : undefined;
+  // Quản lý kênh (admin, chủ/quản lý kênh, giảng viên của lớp) mới được sửa; mã học phần và lưu trữ chỉ dành cho admin
+  const access = await checkChannelAccess(req.params.id, req.user!.id, req.user!.role);
+  if (!access.channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
+  if (!access.canManage || (access.channel.type !== 'COMMUNITY' && req.user!.role !== 'ADMIN')) return res.status(403).json({ error: 'Bạn không có quyền chỉnh sửa kênh này', code: 'FORBIDDEN' });
+  if ((courseCode !== undefined || archived !== undefined || semester !== undefined || academicYear !== undefined) && req.user!.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'Chỉ quản trị viên mới được đổi mã học phần hoặc lưu trữ kênh', code: 'FORBIDDEN' });
+  }
   const updated = await prisma.channel.update({
     where: { id: req.params.id },
     data: {
       name: name !== undefined ? name : undefined,
       description: description !== undefined ? description : undefined,
       courseCode: courseCode !== undefined ? courseCode : undefined,
+      semester,
+      academicYear,
       archived: archived !== undefined ? archived : undefined,
     },
   });
@@ -433,8 +505,8 @@ router.delete('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedR
   });
   if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
 
-  if (channel.type === "DIRECT") return res.status(403).json({error:"Không thể giải tán tin nhắn riêng"});
   const myMembership = channel.members.find((m) => m.userId === req.user!.id);
+  if (channel.type === 'DIRECT') return res.sendStatus(403);
   const canDelete = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER';
   if (!canDelete) {
     return res.status(403).json({ error: 'Chỉ chủ nhóm hoặc quản trị viên mới có quyền giải tán nhóm' });
@@ -460,7 +532,7 @@ router.delete('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedR
 });
 
 // Tra cứu người dùng cho việc gán quản lý / tạo kênh
-router.get('/api/admin/user-lookup', requireAuth, async (req: AuthenticatedRequest, res) => {
+router.get('/api/users/lookup', requireAuth, async (req: AuthenticatedRequest, res) => {
   const q = ((req.query.q as string) || '').trim();
   const role = req.query.role as any;
   let where: any = { locked: false };
@@ -613,7 +685,7 @@ router.patch('/api/admin/channels/:id/members/:userId', requireAuth, async (req:
   if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
 
   const myMembership = channel.members.find((m) => m.userId === req.user!.id);
-  const canManage = channel.type !== 'DIRECT' && (req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER'); // DM: không thêm/bớt/đổi vai trò
+  const canManage = channel.type !== 'DIRECT' && (req.user!.role === 'ADMIN' || (channel.type === 'COMMUNITY' && myMembership?.role === 'OWNER')); // DM: không thêm/bớt/đổi vai trò
   if (!canManage) {
     return res.status(403).json({ error: 'Bạn không có quyền đổi vai trò thành viên' });
   }
@@ -623,6 +695,9 @@ router.patch('/api/admin/channels/:id/members/:userId', requireAuth, async (req:
     return res.status(400).json({ error: 'Vai trò không hợp lệ' });
   }
 
+  if (channel.type === 'CLASS' && role !== 'MEMBER' &&
+      (role !== 'OWNER' || !await prisma.user.findFirst({where:{id:req.params.userId,role:'LECTURER',locked:false}})))
+    return res.status(400).json({error:'Chỉ phân công giảng viên phụ trách lớp'});
   await prisma.channelMember.update({
     where: {
       channelId_userId: {
@@ -646,11 +721,13 @@ router.delete('/api/admin/channels/:id/members/:userId', requireAuth, async (req
   if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
 
   const myMembership = channel.members.find((m) => m.userId === req.user!.id);
-  const canManage = channel.type !== 'DIRECT' && (req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER' || myMembership?.role === 'MODERATOR'); // DM: không thêm/bớt/đổi vai trò
+  const canManage = channel.type !== 'DIRECT' && (req.user!.role === 'ADMIN' || (channel.type === 'CLASS' ? req.user!.role === 'LECTURER' && myMembership?.role === 'OWNER' : myMembership?.role === 'OWNER' || myMembership?.role === 'MODERATOR')); // DM: không thêm/bớt/đổi vai trò
   if (!canManage) {
     return res.status(403).json({ error: 'Bạn không có quyền xoá thành viên khỏi kênh này' });
   }
 
+  if (channel.type === 'CLASS' && req.user!.role !== 'ADMIN' &&
+      !await prisma.user.findFirst({where:{id:req.params.userId,role:'STUDENT'}})) return res.sendStatus(403);
   await prisma.channelMember.deleteMany({
     where: {
       channelId: req.params.id,

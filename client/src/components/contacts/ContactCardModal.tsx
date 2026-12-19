@@ -1,4 +1,5 @@
-import { useState, useMemo } from 'react';
+import { useDirectory } from './useDirectory';
+import { useState } from 'react';
 import { useChat } from '../../state/ChatContext';
 import { api } from '../../lib/api';
 import { roleLabel } from '../../lib/format';
@@ -13,25 +14,14 @@ interface ModalTheDanhBaProps {
 }
 
 export default function ContactCardModal({ onClose, onSelect }: ModalTheDanhBaProps) {
-  const { me, contacts, state } = useChat();
+  const { me, state } = useChat();
   const [filter, setFilter] = useState('');
   const [searching, setSearching] = useState(false);
   const [exactUser, setExactUser] = useState<SearchUserResult | null>(null);
   const [searchedNotFound, setSearchedNotFound] = useState(false);
 
-  // Lọc danh sách bạn bè theo tên / MSSV / email
-  const filteredContacts = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return contacts;
-    return contacts.filter(
-      (f) =>
-        f.name.toLowerCase().includes(q) ||
-        f.email.toLowerCase().includes(q) ||
-        (f.studentCode && f.studentCode.toLowerCase().includes(q)),
-    );
-  }, [contacts, filter]);
-
-  // Tìm kiếm chính xác người dùng khác qua MSSV / email nếu không có trong bạn bè
+  const {users:contacts,more,next,err} = useDirectory(filter);
+  const filteredContacts = contacts;
   const handleSearchExact = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const q = filter.trim();
@@ -129,7 +119,7 @@ export default function ContactCardModal({ onClose, onSelect }: ModalTheDanhBaPr
                   setFilter(e.target.value);
                   setSearchedNotFound(false);
                 }}
-                placeholder="Tìm tên bạn bè hoặc nhập MSSV/email..."
+                placeholder="Tìm tên danh bạ hoặc nhập MSSV/email..."
                 className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 text-slate-800 dark:text-slate-100"
               />
               {filter && (
@@ -201,7 +191,7 @@ export default function ContactCardModal({ onClose, onSelect }: ModalTheDanhBaPr
         <div>
           <div className="flex items-center justify-between px-1 mb-2">
             <span className="text-xs font-semibold text-slate-400">
-              Danh bạ thành viên ({filteredContacts.length})
+              {err}{more && <button type="button" className="mr-3 text-sky-600" onClick={next}>Xem thêm</button>} Danh bạ thành viên ({filteredContacts.length})
             </span>
           </div>
 

@@ -24,7 +24,7 @@ export default function UserPicker({ onPick, exclude = [], role, placeholder = '
     const t = window.setTimeout(() => {
       const p = new URLSearchParams({ q: q.trim() });
       if (role) p.set('role', role);
-      api<{ users: LookupUser[] }>(`/api/admin/user-lookup?${p}`)
+      api<{ users: LookupUser[] }>(`/api/users/lookup?${p}`)
         .then((r) => {
           const matchedContacts = options ? options.filter(f => `${f.name} ${f.email} ${f.studentCode ?? ''}`.toLowerCase().includes(q.toLowerCase())) : [];
           const combined = [...matchedContacts];

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchContacts, api } from '../../lib/api';
+import { api } from '../../lib/api';
 import { roleLabel } from '../../lib/format';
 import { useChat } from '../../state/ChatContext';
 import { useToast } from '../../state/toast';
@@ -23,7 +23,6 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
   const [data, setData] = useState<{ channel: ChannelInfo; members: Row[] } | null>(null);
   const [bulk, setBulk] = useState('');
   const [filter, setFilter] = useState('');
-  const [contacts, setContacts] = useState<ContactOption[]>([]);
 
   const load = useCallback(() => {
     api<{ channel: ChannelInfo; members: Row[] }>(`/api/admin/channels/${channelId}/members`)
@@ -31,11 +30,6 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId]);
   useEffect(load, [load]);
-  useEffect(() => {
-    let active = true;
-    fetchContacts<ContactOption>().then((r) => { if (active) setContacts(r.contacts); }).catch(() => { if (active) setContacts([]); });
-    return () => { active = false; };
-  }, [channelId]);
 
   const add = async (body: { userIds?: string[]; identifiers?: string[] }) => {
     try {
@@ -53,8 +47,8 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
     }
   };
   const myMembership = data?.members.find((m) => m.id === me.id);
-  const canEditRole = me.role === 'ADMIN' || myMembership?.memberRole === 'OWNER';
-  const canManage = me.role === 'ADMIN' || myMembership?.memberRole === 'OWNER' || myMembership?.memberRole === 'MODERATOR';
+  const canEditRole = me.role === 'ADMIN' || (data?.channel.type === 'COMMUNITY' && myMembership?.memberRole === 'OWNER');
+  const canManage = !!data?.channel.canManage;
 
   const setRole = async (u: Row, role: MemberRole) => {
     if (!canEditRole) return;
@@ -102,7 +96,8 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
   const shown = (data?.members ?? []).filter((m) => !q || `${m.name} ${m.email} ${m.studentCode ?? ''}`.toLowerCase().includes(q));
   const lockable = !!data && (data.channel.type === 'CLASS' || data.channel.type === 'COMMUNITY') && canManage;
   const locked = !!data?.channel.isChannelLocked;
-  const memberRoleLabel = data?.channel.type === 'COMMUNITY' ? groupRoleLabel : channelRoleLabel;
+  const memberRoleLabel = data?.channel.type === 'COMMUNITY' ? groupRoleLabel :
+    data?.channel.type === 'CLASS' ? { ...channelRoleLabel, OWNER: 'Phụ trách', MODERATOR: 'Thành viên' } : channelRoleLabel;
 
   return (
     <Modal title={data ? `Thành viên · ${data.channel.courseCode ? `${data.channel.courseCode} ` : ''}${data.channel.name}` : 'Thành viên'} onClose={onClose} width="max-w-4xl">
@@ -155,13 +150,13 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
                   </div>
 
                   <div className="flex w-[110px] shrink-0 justify-start">
-                  {canEditRole && !isMe ? (
+                  {canEditRole && !isMe && (data?.channel.type !== 'CLASS' || u.role === 'LECTURER') ? (
                     <select
                       value={u.memberRole}
                       onChange={(e) => setRole(u, e.target.value as MemberRole)}
                       className="cursor-pointer rounded-md border border-transparent bg-transparent py-1 pl-2 pr-1 text-xs text-slate-600 outline-none hover:border-slate-200 focus:border-sky-400 dark:text-slate-300 dark:hover:border-[#3A3F46] [&>option]:dark:bg-[#2B2F35]"
                     >
-                      {(['MEMBER', 'MODERATOR', 'OWNER'] as MemberRole[]).map((r) => <option key={r} value={r}>{memberRoleLabel[r]}</option>)}
+                      {((data?.channel.type === 'CLASS' ? ['MEMBER','OWNER'] : ['MEMBER','MODERATOR','OWNER']) as MemberRole[]).map((r) => <option key={r} value={r}>{memberRoleLabel[r]}</option>)}
                     </select>
                   ) : (
                     <span className={`shrink-0 rounded px-2 py-0.5 text-xs ${u.memberRole === 'MEMBER' ? 'text-slate-500 dark:text-slate-400' : 'bg-sky-50 font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'}`}>
@@ -172,7 +167,7 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
 
                   {canManage && (
                     <div className="flex w-[112px] shrink-0 items-center justify-end gap-0.5">
-                      {!isMe && u.memberRole !== 'OWNER' && (
+                      {!isMe && u.memberRole !== 'OWNER' && (data?.channel.type !== 'CLASS' || me.role === 'ADMIN' || u.role === 'STUDENT') && (
                         <button
                           onClick={() => toggleMute(u)}
                           title={u.isMuted ? 'Cho phép người này nhắn tin lại' : 'Không cho người này gửi tin nhắn'}
@@ -211,7 +206,7 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
           <div className="space-y-5 border-t border-slate-100 pt-5 md:border-l md:border-t-0 md:pl-6 md:pt-0 dark:border-[#3A3F46]">
             <div>
               <h4 className={sectionTitle}>Thêm thành viên</h4>
-              <UserPicker options={contacts} exclude={data?.members.map((m) => m.id)} onPick={(u) => add({ userIds: [u.id] })} placeholder="Tìm theo tên, email hoặc MSSV" />
+              <UserPicker  exclude={data?.members.map((m) => m.id)} onPick={(u) => add({ userIds: [u.id] })} placeholder="Tìm theo tên, email hoặc MSSV" />
             </div>
             <div>
               <h4 className={sectionTitle}>Thêm nhiều người cùng lúc</h4>

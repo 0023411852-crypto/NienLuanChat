@@ -1,28 +1,15 @@
-import { useEffect, useState } from 'react';
-import { api } from '../../lib/api';
+import { useDirectory } from './useDirectory';
+import { useState } from 'react';
+
 import { roleLabel } from '../../lib/format';
 import { useChat } from '../../state/ChatContext';
-import type { Role } from '../../types';
 import Avatar from '../profile/Avatar';
 
-interface U { id: string; name: string; email: string; role: Role; avatar: string | null }
 
 export default function NewDirectMessageModal({ onClose }: { onClose: () => void }) {
   const { openDirect, state } = useChat();
-  const [users, setUsers] = useState<U[]>([]);
   const [q, setQ] = useState('');
-  const [err, setErr] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    const timer = setTimeout(() => {
-      const url = q.trim() ? "/api/users/search?q=" + encodeURIComponent(q.trim()) : "/api/users";
-      api<{ users: U[] }>(url).then(r => { if(active){setUsers(r.users); setErr(null);} }).catch(() => {if(active) setErr("Không tải được danh sách người dùng");});
-    }, 250);
-    return () => {active = false; clearTimeout(timer);};
-  }, [q]);
-  const list = users;
-
+  const {users:list,err,more,next} = useDirectory(q);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" onClick={onClose}>
       <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 dark:border dark:border-slate-800 p-5 text-slate-800 dark:text-slate-100 shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -31,7 +18,7 @@ export default function NewDirectMessageModal({ onClose }: { onClose: () => void
           autoFocus
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Tìm theo tên hoặc email..."
+          placeholder="Tìm theo tên, MSSV hoặc email..."
           className="mt-3 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-2.5 text-sm outline-none focus:border-indigo-400 dark:focus:border-sky-500 focus:bg-white dark:focus:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
         />
         {err && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{err}</p>}
@@ -50,6 +37,7 @@ export default function NewDirectMessageModal({ onClose }: { onClose: () => void
               </button>
             </li>
           ))}
+          {more && <li><button onClick={next}>Xem thêm</button></li>}
         </ul>
       </div>
     </div>

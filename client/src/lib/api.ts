@@ -116,14 +116,3 @@ export function uploadFile<T>(
     xhr.send(fd);
   });
 }
-
-// Chỉ dùng đường dẫn cũ nếu máy chủ chưa triển khai API danh bạ mới.
-export async function fetchContacts<T>(): Promise<{ contacts: T[] }> {
-  try {
-    return await api<{ contacts: T[] }>('/api/contacts');
-  } catch (err) {
-    if (!(err instanceof ApiError) || err.status !== 404) throw err;
-    const legacy = await api<{ friends: T[] }>('/api/friends');
-    return { contacts: legacy.friends };
-  }
-}

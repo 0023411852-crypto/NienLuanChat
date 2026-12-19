@@ -37,7 +37,12 @@ export default function App() {
   }, [clearSession, me]);
 
   useEffect(() => {
-    registerSW();
+    registerSW().then(async reg => {
+      if (!reg) return;
+      const ready = await navigator.serviceWorker.ready;
+      const urls = performance.getEntriesByType('resource').map(entry => entry.name);
+      ready.active?.postMessage({type:'CACHE_SHELL',urls});
+    }).catch(() => {});
   }, []);
 
   // Tài khoản đăng nhập ở nơi khác (API trả SESSION_REPLACED) -> về màn hình đăng nhập

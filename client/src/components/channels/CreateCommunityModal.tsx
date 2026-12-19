@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { fetchContacts, api, uploadFile } from '../../lib/api';
+import { api, uploadFile } from '../../lib/api';
 import { useChat } from '../../state/ChatContext';
 import { useToast } from '../../state/toast';
 import type { Channel } from '../../types';
@@ -19,14 +19,10 @@ export default function CreateCommunityModal({ onClose, onCreated }: ModalTaoCon
   const [avatarFile, setAnhDaiDienFile] = useState<File | null>(null);
   const [avatarPreview, setAnhDaiDienPreview] = useState<string | null>(null);
   const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
-  const [contacts, setContacts] = useState<{ id: string; name: string; email: string; role: 'STUDENT' | 'LECTURER' | 'ADMIN'; studentCode: string | null; avatar: string | null }[]>([]);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    fetchContacts<(typeof contacts)[number]>().then(({ contacts: list }) => setContacts(list)).catch(() => setContacts([]));
-  }, []);
 
   useEffect(() => {
     if (!avatarFile) return;
@@ -216,12 +212,11 @@ export default function CreateCommunityModal({ onClose, onCreated }: ModalTaoCon
             ))}
           </div>
           <UserPicker
-            options={contacts}
             exclude={[me.id, ...members.map(m => m.id)]}
             onPick={(user) => setMembers((current) => current.length < (me.role === 'LECTURER' ? 1999 : 100) ? [...current, user] : current)}
-            placeholder="Tìm theo tên, email, MSSV hoặc chọn từ bạn bè..."
+            placeholder="Tìm theo tên, email, MSSV hoặc chọn từ danh bạ..."
           />
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Gợi ý: Chọn nhanh từ bạn bè hoặc nhập tên, email, MSSV để tìm bất kỳ sinh viên, giảng viên nào.</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Gợi ý: Chọn nhanh từ danh bạ hoặc nhập tên, email, MSSV để tìm bất kỳ sinh viên, giảng viên nào.</p>
         </div>
 
         {error && (

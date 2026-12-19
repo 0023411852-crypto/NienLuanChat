@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { fetchContacts, api, ApiError, tokenStore, uploadFile, userStore } from '../lib/api';
+import { api, ApiError, tokenStore, uploadFile, userStore } from '../lib/api';
 import { cache, outbox } from '../lib/outbox';
 import { uuid } from '../lib/uuid';
 import { channelTitle } from '../lib/format';
 import { playSound, shouldNotify, showBrowserNotification } from '../lib/notify';
-import { parseContactCard, type Attachment, type Channel, type ContactUser, type Message, type NotifyLevel, type OutboxFile, type OutboxItem, type ReadState, type User } from '../types';
+import { parseContactCard, type Attachment, type Channel, type Message, type NotifyLevel, type OutboxFile, type OutboxItem, type ReadState, type User } from '../types';
 import { initialState, mentionsMe, reducer, type ChatState } from './reducer';
 import { useToast } from './toast';
 
@@ -17,6 +17,7 @@ export interface Draft {
   attachments?: Attachment[];
   /** Tệp chưa tải lên (chọn lúc offline) */
   files?: File[];
+  uploadIds?: string[];
 }
 
 interface ChatApi {
@@ -41,8 +42,7 @@ interface ChatApi {
   setNotifyLevel: (channelId: string, level: NotifyLevel) => Promise<void>;
   upsertChannel: (channel: Channel) => void;
   clearChat: (channelId: string) => Promise<void>;
-  contacts: ContactUser[];
-  loadContacts: () => Promise<void>;
+
   socket: Socket | null;
 }
 
@@ -79,21 +79,6 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
   const retryAttemptRef = useRef(0); // số lần thử lại liên tiếp -> tính thời gian chờ
   const readSentRef = useRef<Record<string, number>>({});
   const freshRef = useRef(false);
-
-  const [contacts, setContacts] = useState<ContactUser[]>([]);
-
-  const loadContacts = useCallback(async () => {
-    try {
-      const res = await fetchContacts<ContactUser>();
-      setContacts(res.contacts);
-    } catch {
-      /* offline */
-    }
-  }, []);
-
-  useEffect(() => {
-    loadContacts();
-  }, [loadContacts]);
 
   useEffect(() => {
     const update = (event: Event) => {
@@ -556,7 +541,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
 
   const send = useCallback(
     async (channelId: string, draft: Draft) => {
-      const files: OutboxFile[] = (draft.files ?? []).map((f) => ({ localId: uuid(), name: f.name, type: f.type, size: f.size, blob: f }));
+      const files: OutboxFile[] = (draft.files ?? []).map((f,i) => ({ localId: draft.uploadIds?.[i] ?? uuid(), name: f.name, type: f.type, size: f.size, blob: f }));
       const item: OutboxItem = {
         clientId: uuid(),
         userId: me.id,
@@ -720,12 +705,12 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
     () => ({
       state, me, selectChannel, loadHistory, loadOlder, loadNewer, jumpTo, send, retry, discard, markRead, setTyping,
       openDirect, loadPins, editMessage, deleteMessage, togglePin, ackMessage, setNotifyLevel, upsertChannel, clearChat,
-      contacts, loadContacts,
+
       socket,
     }),
     [state, me, selectChannel, loadHistory, loadOlder, loadNewer, jumpTo, send, retry, discard, markRead, setTyping,
       openDirect, loadPins, editMessage, deleteMessage, togglePin, ackMessage, setNotifyLevel, upsertChannel, clearChat,
-      contacts, loadContacts,
+
       socket],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

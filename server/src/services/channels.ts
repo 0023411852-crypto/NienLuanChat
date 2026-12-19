@@ -134,6 +134,8 @@ export async function getFormattedChannel(channelId: string, userId: string, rol
     name,
     description: channel.description,
     courseCode: channel.courseCode,
+    semester: channel.semester,
+    academicYear: channel.academicYear,
     avatar,
     archived: channel.archived,
     createdAt: channel.createdAt.toISOString(),
@@ -170,7 +172,7 @@ export async function getFormattedChannel(channelId: string, userId: string, rol
  * - DIRECT: chỉ 2 người tham gia mới xem/gửi; ADMIN KHÔNG được bỏ qua (không đọc tin riêng của người khác).
  * - ANNOUNCEMENT: mọi tài khoản nội bộ xem được; chỉ GV/ADMIN (hoặc quản lý kênh) được đăng.
  * - CLASS / COMMUNITY: phải là thành viên; ADMIN được xem/quản trị để phục vụ quản lý kênh.
- * - Quản lý (canManage/canModerate): ADMIN (trừ DM), OWNER/MODERATOR, hoặc GV là thành viên lớp học phần đó.
+ * - Quản lý (canManage/canModerate): ADMIN (trừ DM), OWNER/MODERATOR, hoặc GV phụ trách lớp học phần đó.
  * - Kênh archived: chỉ đọc; bị cấm chat / khoá chat: không gửi.
  */
 export type ChannelAccess = {
@@ -201,8 +203,8 @@ export async function checkChannelAccess(channelId: string, userId: string, user
   const isAnnouncement = channel.type === 'ANNOUNCEMENT';
   const isAdmin = userRole === 'ADMIN' && !isDirect; // ADMIN không có quyền đặc biệt trong DM
   const isOwnerOrMod = membership?.role === 'OWNER' || membership?.role === 'MODERATOR';
-  const isClassLecturer = channel.type === 'CLASS' && userRole === 'LECTURER' && !!membership;
-  const canModerate = !isDirect && (isAdmin || isOwnerOrMod || isClassLecturer);
+  const isClassLecturer = channel.type === 'CLASS' && userRole === 'LECTURER' && membership?.role === 'OWNER';
+  const canModerate = !isDirect && (isAdmin || (channel.type === 'CLASS' ? isClassLecturer : isOwnerOrMod));
 
   const canView = isDirect ? !!membership : isAnnouncement ? true : !!membership || isAdmin;
   let canPost = canView && (isAnnouncement ? userRole !== 'STUDENT' || isOwnerOrMod : !!membership || isAdmin);

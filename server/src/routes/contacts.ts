@@ -14,7 +14,7 @@ const router = Router();
 router.post('/api/direct', requireAuth, async (req: AuthenticatedRequest, res) => {
   const targetId = req.body.userId;
   const myId = req.user!.id;
-  if (typeof targetId !== "string" || !await prisma.user.findFirst({where:{id:targetId, locked:false},select:{id:true}})) return res.status(404).json({error:"Không tìm thấy người dùng"});
+  if (typeof targetId !== 'string' || !await prisma.user.findFirst({where:{id:targetId, locked:false},select:{id:true}})) return res.status(404).json({error:'Không tìm thấy người dùng'});
   if (targetId === myId) return res.status(400).json({ error: 'Không thể tự chat với chính mình' });
 
   let channel = await prisma.channel.findFirst({
@@ -42,14 +42,51 @@ router.post('/api/direct', requireAuth, async (req: AuthenticatedRequest, res) =
   res.json({ channel: ch });
 });
 
-// Danh bạ thành viên Khoa & Lớp
-router.get(['/api/contacts', '/api/friends'], requireAuth, async (req: AuthenticatedRequest, res) => {
+// Danh bạ thành viên Khoa & Lớp: tìm kiếm + lọc vai trò + phân trang phía máy chủ
+router.get('/api/contacts', requireAuth, async (req: AuthenticatedRequest, res) => {
   const userId = req.user!.id;
-  const users = await prisma.user.findMany({
-    where: { id: { not: userId }, locked: false },
-    orderBy: { name: 'asc' },
-    select: { id: true, name: true, email: true, avatar: true, role: true, studentCode: true, lastSeenAt: true },
-  });
+  const q = ((req.query.q as string) || '').trim();
+  const role = ['STUDENT', 'LECTURER', 'ADMIN'].includes(req.query.role as string) ? (req.query.role as 'STUDENT' | 'LECTURER' | 'ADMIN') : undefined;
+  const adminClass = ((req.query.adminClass as string) || '').trim();
+  const cohort = ((req.query.cohort as string) || '').trim();
+  const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
+  const pageSize = Math.max(1, Math.min(100, parseInt(req.query.pageSize as string, 10) || 50));
+
+  const channelId = ((req.query.channelId as string) || '').trim();
+  const base: any = { id: { not: userId }, locked: false };
+  if (req.query.online === 'true') base.id.in = [...onlineUsers.keys()];
+  if (channelId) {
+    // Thành viên cùng lớp học phần / kênh: chỉ người đang ở trong kênh đó (hoặc quản trị viên) mới xem được
+    const mine = await prisma.channelMember.findUnique({ where: { channelId_userId: { channelId, userId } } });
+    if (!mine && req.user!.role !== 'ADMIN') return res.status(403).json({ error: 'Bạn không ở trong kênh này', code: 'FORBIDDEN' });
+    base.memberships = { some: { channelId } };
+  }
+  if (adminClass) base.adminClass = { equals: adminClass, mode: 'insensitive' };
+  if (cohort) base.cohort = { equals: cohort, mode: 'insensitive' };
+  const where: any = { ...base };
+  if (role) where.role = role;
+  if (q) {
+    where.OR = [
+      await containsFilter('User', 'name', q),
+      { email: { contains: q, mode: 'insensitive' } },
+      { studentCode: { contains: q, mode: 'insensitive' } },
+    ];
+  }
+
+  const [total, users, grouped] = await Promise.all([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where,
+      orderBy: [{ nameSearch: req.query.sort === 'ZA' ? 'desc' : 'asc' }, { name: 'asc' }, { id: 'asc' }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      select: { id: true, name: true, email: true, avatar: true, role: true, studentCode: true, adminClass: true, cohort: true, lastSeenAt: true },
+    }),
+    prisma.user.groupBy({ by: ['role'], where: base, _count: { _all: true } }),
+  ]);
+
+  const counts: Record<string, number> = { ALL: 0, STUDENT: 0, LECTURER: 0, ADMIN: 0 };
+  for (const g of grouped) { counts[g.role] = g._count._all; counts.ALL += g._count._all; }
 
   const contacts = users.map((u) => ({
     id: u.id,
@@ -58,13 +95,13 @@ router.get(['/api/contacts', '/api/friends'], requireAuth, async (req: Authentic
     avatar: u.avatar,
     role: u.role,
     studentCode: u.studentCode,
+    adminClass: u.adminClass,
+    cohort: u.cohort,
     online: onlineUsers.has(u.id),
     lastSeenAt: u.lastSeenAt ? u.lastSeenAt.toISOString() : null,
   }));
 
-  // Tương thích với tab cũ khi triển khai lệch phiên bản. Chỉ đọc danh bạ.
-  if (req.path === '/api/friends') return res.json({ friends: contacts, incomingRequests: [], outgoingRequests: [] });
-  res.json({ contacts });
+  res.json({ contacts, total, page, pageSize, hasMore: page * pageSize < total, counts });
 });
 
 router.get('/api/users/search', requireAuth, async (req: AuthenticatedRequest, res) => {

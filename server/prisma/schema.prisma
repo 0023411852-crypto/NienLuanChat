@@ -49,7 +49,9 @@ model User {
   nameSearch   String? // tên đã bỏ dấu + chữ thường (tìm kiếm không dấu, tự ghi trong db/prisma.ts)
   role         Role      @default(STUDENT)
   avatar       String?
-  studentCode  String?
+  studentCode  String?   @unique // MSSV không được trùng
+  adminClass   String? // lớp hành chính (VD: DH21TIN)
+  cohort       String? // khóa (VD: K21)
   locked       Boolean   @default(false)
   // Tăng khi khoá / đặt lại mật khẩu / thu hồi phiên -> mọi JWT cũ (REST + Socket) hết hiệu lực
   tokenVersion Int       @default(0)
@@ -66,7 +68,8 @@ model User {
   bans              ChannelBan[]       @relation("BannedUser")
   invitesCreated    InviteLink[]
 
-  @@index([studentCode])
+  @@index([adminClass])
+  @@index([cohort])
 }
 
 model Channel {
@@ -76,6 +79,8 @@ model Channel {
   nameSearch  String? // tên kênh đã bỏ dấu (tìm kiếm không dấu)
   description String?
   courseCode  String?
+  semester    String? // học kỳ: 1 | 2 | Hè
+  academicYear String? // năm học, VD: 2026-2027
   avatar      String?
   archived    Boolean     @default(false)
   // Bộ đếm seq của kênh: mỗi tin mới tăng 1 (cấp trong transaction) -> seq đánh số riêng từng kênh

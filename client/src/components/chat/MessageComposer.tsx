@@ -205,6 +205,7 @@ const MessageComposer = forwardRef<KhungSoanTinHandle, { channel: Channel; reply
         mentionIds,
         replyTo,
         attachments: chips.filter((c) => c.status === 'done').map((c) => c.attachment!),
+        uploadIds: chips.filter(c => c.status === 'queued').map(c => c.localId),
         files: chips.filter((c) => c.status === 'queued').map((c) => c.file),
       });
       chips.forEach((c) => c.preview && URL.revokeObjectURL(c.preview));

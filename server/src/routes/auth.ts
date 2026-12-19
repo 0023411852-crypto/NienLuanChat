@@ -52,6 +52,8 @@ router.post('/api/auth/login', rateLimit('login', 30, 60_000), async (req, res) 
       role: user.role,
       avatar: user.avatar,
       studentCode: user.studentCode,
+      adminClass: user.adminClass,
+      cohort: user.cohort,
     },
   });
 });
@@ -59,7 +61,7 @@ router.post('/api/auth/login', rateLimit('login', 30, 60_000), async (req, res) 
 router.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res) => {
   const user = await prisma.user.findUnique({
     where: { id: req.user!.id },
-    select: { id: true, email: true, name: true, role: true, avatar: true, studentCode: true, locked: true },
+    select: { id: true, email: true, name: true, role: true, avatar: true, studentCode: true, adminClass: true, cohort: true, locked: true },
   });
   if (!user || user.locked) return res.status(401).json({ error: 'Tài khoản không hợp lệ hoặc đã bị khoá' });
   const bearer = req.headers.authorization;
@@ -90,7 +92,7 @@ router.post('/api/auth/register', rateLimit('register', 5, 10 * 60_000), async (
   const email = normalizeEmail(req.body?.email);
   const password = req.body?.password;
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-  const studentCode = typeof req.body?.studentCode === 'string' ? req.body.studentCode.trim().slice(0, 32) : '';
+  const studentCode = typeof req.body?.studentCode === 'string' ? req.body.studentCode.trim().toUpperCase().slice(0, 32) : '';
   if (!email || !password || !name) return res.status(400).json({ error: 'Vui lòng điền đầy đủ thông tin', code: 'BAD_REQUEST' });
   if (!isValidEmail(email)) return res.status(400).json({ error: 'Email không hợp lệ', code: 'BAD_REQUEST' });
   if (REGISTER_EMAIL_DOMAIN && !email.endsWith('@' + REGISTER_EMAIL_DOMAIN)) {
@@ -145,6 +147,8 @@ router.post('/api/auth/avatar', requireAuth, avatarUpload.single('file'), async 
       role: updated.role,
       avatar: updated.avatar,
       studentCode: updated.studentCode,
+      adminClass: updated.adminClass,
+      cohort: updated.cohort,
     },
   });
 });
@@ -163,6 +167,8 @@ router.delete('/api/auth/avatar', requireAuth, async (req: AuthenticatedRequest,
       role: updated.role,
       avatar: null,
       studentCode: updated.studentCode,
+      adminClass: updated.adminClass,
+      cohort: updated.cohort,
     },
   });
 });

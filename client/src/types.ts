@@ -10,6 +10,8 @@ export interface User {
   role: Role;
   avatar: string | null;
   studentCode?: string | null;
+  adminClass?: string | null;
+  cohort?: string | null;
 }
 
 export interface Member {
@@ -83,6 +85,8 @@ export interface Channel {
   name: string;
   description: string | null;
   courseCode: string | null;
+  semester?: string | null;
+  academicYear?: string | null;
   // Add avatar field
   avatar: string | null;
   archived: boolean;
@@ -155,6 +159,8 @@ export interface ContactUser {
   avatar: string | null;
   role: Role;
   studentCode?: string | null;
+  adminClass?: string | null;
+  cohort?: string | null;
   directKey?: string;
 }
 
@@ -166,6 +172,8 @@ export interface ContactCardData {
   email: string;
   role: Role;
   studentCode?: string | null;
+  adminClass?: string | null;
+  cohort?: string | null;
   avatar?: string | null;
 }
 

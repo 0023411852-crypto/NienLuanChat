@@ -39,3 +39,32 @@ self.addEventListener('notificationclick', (event) => {
     })(),
   );
 });
+
+// Chỉ lưu giao diện công khai. Dữ liệu trò chuyện nằm trong IndexedDB theo tài khoản.
+const shell = 'khoachat-shell-v1';
+function isShell(url) {
+  return url.origin === self.location.origin &&
+    (url.pathname === '/' || /^\/(assets|src|node_modules|@id|@vite|@fs\/.*node_modules)\//.test(url.pathname) || url.pathname === '/@react-refresh');
+}
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'CACHE_SHELL') return;
+  event.waitUntil((async () => {
+    const cache = await caches.open(shell);
+    const urls = ['/', ...event.data.urls.filter(path => isShell(new URL(path)))];
+    await Promise.allSettled(urls.map(path => cache.add(path)));
+  })());
+});
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET' || !isShell(new URL(request.url))) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(shell);
+    try {
+      const response = await fetch(request);
+      if (response.ok) await cache.put(request,response.clone()).catch(()=>{});
+      return response;
+    } catch {
+      return (await cache.match(request, {ignoreVary:true})) || Response.error();
+    }
+  })());
+});

@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { io } from '../core/context';
 import { createMessage, prisma } from '../db/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
-import { formatMessage, MESSAGE_INCLUDE } from '../services/channels';
+import { checkChannelAccess, formatMessage, MESSAGE_INCLUDE } from '../services/channels';
 import { banUser, isBanned, unbanUser } from '../state/moderation';
 
 const router = Router();
@@ -17,8 +17,7 @@ router.post('/api/channels/:id/mute/:userId', requireAuth, async (req: Authentic
   });
   if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
 
-  const myMembership = channel.members.find((m) => m.userId === req.user!.id);
-  const canManage = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER' || myMembership?.role === 'MODERATOR';
+  const { canManage } = await checkChannelAccess(channel.id, req.user!.id, req.user!.role, channel);
   if (!canManage) {
     return res.status(403).json({ error: 'Bạn không có quyền cấm chat thành viên trong kênh này' });
   }
@@ -70,8 +69,7 @@ router.post('/api/channels/:id/lock-chat', requireAuth, async (req: Authenticate
   });
   if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
 
-  const myMembership = channel.members.find((m) => m.userId === req.user!.id);
-  const canManage = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER' || myMembership?.role === 'MODERATOR';
+  const { canManage } = await checkChannelAccess(channel.id, req.user!.id, req.user!.role, channel);
   if (!canManage) {
     return res.status(403).json({ error: 'Bạn không có quyền khoá/mở chat kênh này' });
   }
