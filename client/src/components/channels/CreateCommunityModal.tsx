@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { api, uploadFile } from '../../lib/api';
+import { fetchContacts, api, uploadFile } from '../../lib/api';
 import { useChat } from '../../state/ChatContext';
 import { useToast } from '../../state/toast';
 import type { Channel } from '../../types';
@@ -25,7 +25,7 @@ export default function CreateCommunityModal({ onClose, onCreated }: ModalTaoCon
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    api<{ contacts: typeof contacts }>('/api/contacts').then(({ contacts: list }) => setContacts(list)).catch(() => setContacts([]));
+    fetchContacts<(typeof contacts)[number]>().then(({ contacts: list }) => setContacts(list)).catch(() => setContacts([]));
   }, []);
 
   useEffect(() => {

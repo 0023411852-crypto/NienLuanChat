@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../../lib/api';
+import { fetchContacts, api } from '../../lib/api';
 import { roleLabel } from '../../lib/format';
 import { useChat } from '../../state/ChatContext';
 import { useToast } from '../../state/toast';
@@ -33,7 +33,7 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
   useEffect(load, [load]);
   useEffect(() => {
     let active = true;
-    api<{ contacts: ContactOption[] }>('/api/contacts').then((r) => { if (active) setContacts(r.contacts); }).catch(() => { if (active) setContacts([]); });
+    fetchContacts<ContactOption>().then((r) => { if (active) setContacts(r.contacts); }).catch(() => { if (active) setContacts([]); });
     return () => { active = false; };
   }, [channelId]);
 

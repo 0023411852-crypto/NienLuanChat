@@ -43,7 +43,7 @@ router.post('/api/direct', requireAuth, async (req: AuthenticatedRequest, res) =
 });
 
 // Danh bạ thành viên Khoa & Lớp
-router.get('/api/contacts', requireAuth, async (req: AuthenticatedRequest, res) => {
+router.get(['/api/contacts', '/api/friends'], requireAuth, async (req: AuthenticatedRequest, res) => {
   const userId = req.user!.id;
   const users = await prisma.user.findMany({
     where: { id: { not: userId }, locked: false },
@@ -62,9 +62,9 @@ router.get('/api/contacts', requireAuth, async (req: AuthenticatedRequest, res) 
     lastSeenAt: u.lastSeenAt ? u.lastSeenAt.toISOString() : null,
   }));
 
-  res.json({
-    contacts,
-  });
+  // Tương thích với tab cũ khi triển khai lệch phiên bản. Chỉ đọc danh bạ.
+  if (req.path === '/api/friends') return res.json({ friends: contacts, incomingRequests: [], outgoingRequests: [] });
+  res.json({ contacts });
 });
 
 router.get('/api/users/search', requireAuth, async (req: AuthenticatedRequest, res) => {

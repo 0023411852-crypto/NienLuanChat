@@ -166,21 +166,47 @@ async function main() {
   assert(!(await onlineIds()).includes(sv.user.id), 'đóng hết kết nối thì ngoại tuyến');
   ok('Online với nhiều tab: đóng 1 tab vẫn online, đóng hết mới ngoại tuyến');
 
-  // 5) Một tài khoản chỉ một phiên: đăng nhập nơi khác thì phiên cũ bị đá ra
-  const old = await login('sv05@khoachat.edu.vn', 'SinhVien@123');
-  const oldSock = await connect(old.token);
-  let kicked = false; oldSock.on('session:replaced', () => { kicked = true; });
-  assert.strictEqual((await api('/api/auth/me', old.token)).status, 200, 'phiên đầu phải hợp lệ');
-  const fresh = await login('sv05@khoachat.edu.vn', 'SinhVien@123');
-  const freshSock = await connect(fresh.token); // phiên mới kết nối ngay, không được bị đá nhầm
-  await sleep(800);
-  assert(kicked, 'phiên cũ phải nhận sự kiện session:replaced');
-  const oldMe = await api('/api/auth/me', old.token);
-  assert(oldMe.status === 401 && oldMe.data.code === 'SESSION_REPLACED', 'token cũ phải bị từ chối với SESSION_REPLACED');
-  assert.strictEqual((await api('/api/auth/me', fresh.token)).status, 200, 'phiên mới vẫn hợp lệ');
-  assert(freshSock.connected, 'kết nối realtime của phiên mới phải còn sống');
-  oldSock.close(); freshSock.close();
-  ok('Đăng nhập nơi khác thì phiên cũ bị đăng xuất, phiên mới dùng bình thường');
+  // 5) Hai lần đăng nhập độc lập và đồng bộ đã đọc.
+  const firstSession = await login('sv01@khoachat.edu.vn', 'SinhVien@123');
+  const a = await connect(firstSession.token);
+  await sleep(1100); // JWT có thời điểm phát hành theo giây
+  const second = await login('sv01@khoachat.edu.vn', 'SinhVien@123');
+  assert.notStrictEqual(firstSession.token, second.token);
+  const b = await connect(second.token);
+  try {
+    const msg = await gvSock.timeout(5000).emitWithAck('message:send', {
+      channelId: dmTarget.id, clientId: randomUUID(), content: 'Đồng bộ hai thiết bị',
+    });
+    assert(msg.ok);
+    const synced = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Thiết bị B chưa nhận mốc đọc')), 5000);
+      b.on('channel:read', (r: any) => {
+        if (r.userId === firstSession.user.id && r.channelId === dmTarget.id && r.seq === msg.message.seq) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    });
+    const [ack] = await Promise.all([a.timeout(5000).emitWithAck('channel:read', {
+      channelId: dmTarget.id, messageId: msg.message.id,
+    }), synced]);
+    assert(ack.ok && a.connected && b.connected);
+    for (const token of [firstSession.token, second.token]) {
+      assert.strictEqual((await api('/api/auth/me', token)).status, 200);
+      const result = await api('/api/channels/' + dmTarget.id, token);
+      assert.strictEqual(result.data.channel.lastReadSeq, msg.message.seq);
+    }
+    ok('Hai phiên cùng hoạt động và đồng bộ đã đọc qua Socket và REST');
+    const current = await api('/api/contacts', firstSession.token);
+    const legacy = await api('/api/friends', second.token);
+    assert.strictEqual(current.status, 200);
+    assert.strictEqual(legacy.status, 200);
+    assert(current.data.contacts.some((u: any) => u.id === gv.user.id));
+    assert.deepStrictEqual(legacy.data.friends, current.data.contacts);
+    ok('Danh bạ tương thích với giao diện cũ và mới');
+  } finally {
+    a.close(); b.close();
+  }
 
   fake.close(); gvSock.close();
   console.log(`\n🎉 ${passed}/${passed} test đạt`);

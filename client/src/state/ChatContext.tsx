@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { api, ApiError, tokenStore, uploadFile, userStore } from '../lib/api';
+import { fetchContacts, api, ApiError, tokenStore, uploadFile, userStore } from '../lib/api';
 import { cache, outbox } from '../lib/outbox';
 import { uuid } from '../lib/uuid';
 import { channelTitle } from '../lib/format';
@@ -84,7 +84,7 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
 
   const loadContacts = useCallback(async () => {
     try {
-      const res = await api<{ contacts: ContactUser[] }>('/api/contacts');
+      const res = await fetchContacts<ContactUser>();
       setContacts(res.contacts);
     } catch {
       /* offline */
