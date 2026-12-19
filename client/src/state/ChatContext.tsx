@@ -5,7 +5,7 @@ import { cache, outbox } from '../lib/outbox';
 import { uuid } from '../lib/uuid';
 import { channelTitle } from '../lib/format';
 import { playSound, shouldNotify, showBrowserNotification } from '../lib/notify';
-import { parseContactCard, type Attachment, type Channel, type FriendRequestItem, type FriendUser, type Message, type NotifyLevel, type OutboxFile, type OutboxItem, type ReadState, type User } from '../types';
+import { parseContactCard, type Attachment, type Channel, type ContactUser, type Message, type NotifyLevel, type OutboxFile, type OutboxItem, type ReadState, type User } from '../types';
 import { initialState, mentionsMe, reducer, type ChatState } from './reducer';
 import { useToast } from './toast';
 
@@ -41,14 +41,8 @@ interface ChatApi {
   setNotifyLevel: (channelId: string, level: NotifyLevel) => Promise<void>;
   upsertChannel: (channel: Channel) => void;
   clearChat: (channelId: string) => Promise<void>;
-  friends: FriendUser[];
-  incomingRequests: FriendRequestItem[];
-  outgoingRequests: FriendRequestItem[];
-  loadFriends: () => Promise<void>;
-  sendFriendRequest: (targetUserId: string) => Promise<boolean>;
-  acceptFriendRequest: (requestId?: string, targetUserId?: string) => Promise<Channel | null>;
-  declineFriendRequest: (requestId?: string, targetUserId?: string) => Promise<boolean>;
-  removeFriend: (targetUserId: string) => Promise<boolean>;
+  contacts: ContactUser[];
+  loadContacts: () => Promise<void>;
   socket: Socket | null;
 }
 
@@ -86,24 +80,20 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
   const readSentRef = useRef<Record<string, number>>({});
   const freshRef = useRef(false);
 
-  const [friends, setFriends] = useState<FriendUser[]>([]);
-  const [incomingRequests, setIncomingRequests] = useState<FriendRequestItem[]>([]);
-  const [outgoingRequests, setOutgoingRequests] = useState<FriendRequestItem[]>([]);
+  const [contacts, setContacts] = useState<ContactUser[]>([]);
 
-  const loadFriends = useCallback(async () => {
+  const loadContacts = useCallback(async () => {
     try {
-      const res = await api<{ friends: FriendUser[]; incomingRequests: FriendRequestItem[]; outgoingRequests: FriendRequestItem[] }>('/api/friends');
-      setFriends(res.friends);
-      setIncomingRequests(res.incomingRequests);
-      setOutgoingRequests(res.outgoingRequests);
+      const res = await api<{ contacts: ContactUser[] }>('/api/contacts');
+      setContacts(res.contacts);
     } catch {
       /* offline */
     }
   }, []);
 
   useEffect(() => {
-    loadFriends();
-  }, [loadFriends]);
+    loadContacts();
+  }, [loadContacts]);
 
   useEffect(() => {
     const update = (event: Event) => {
@@ -432,11 +422,6 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
     s.on('channel:new', ({ channelId }: { channelId: string }) => refreshChannel(channelId));
     s.on('channel:changed', ({ channelId }: { channelId: string }) => refreshChannel(channelId));
     s.on('channel:upsert', ({ channel }: { channel: Channel }) => dispatch({ type: 'CHANNEL_UPSERT', channel }));
-    s.on('user:updated', (user: User) => {
-      userStore.set(JSON.stringify(user));
-      dispatch({ type: 'USER_AVATAR', userId: user.id, avatar: user.avatar });
-      window.dispatchEvent(new CustomEvent('khoachat:user-updated', { detail: user }));
-    });
     s.on('user:avatar', ({ id, avatar }: { id: string; avatar: string | null }) => {
       dispatch({ type: 'USER_AVATAR', userId: id, avatar });
       if (id === me.id) {
@@ -451,29 +436,9 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
       delete maxSeqRef.current[channelId];
       void cache.removeChannel(me.id, channelId).catch(() => {});
     });
-    s.on('friends:updated', () => loadFriends());
     s.on('presence:init', ({ online }: { online: string[] }) => dispatch({ type: 'PRESENCE_INIT', online }));
     s.on('presence', (p: { userId: string; online: boolean; lastSeenAt?: string }) => dispatch({ type: 'PRESENCE', ...p }));
     s.on('typing', (t: { channelId: string; userId: string; name: string; isTyping: boolean }) => dispatch({ type: 'TYPING', ...t }));
-    s.on('friend:request', (data: { requestId: string; user: FriendUser }) => {
-      setIncomingRequests((prev) => {
-        if (prev.some((r) => r.id === data.requestId)) return prev;
-        return [{ id: data.requestId, createdAt: new Date().toISOString(), user: data.user }, ...prev];
-      });
-      toast.push({ kind: 'info', title: 'Lời mời kết bạn mới', body: `${data.user.name} đã gửi lời mời kết bạn.` });
-    });
-    s.on('friend:accepted', (data: { user: FriendUser; channelId?: string }) => {
-      setOutgoingRequests((prev) => prev.filter((r) => r.user.id !== data.user.id));
-      setFriends((prev) => {
-        if (prev.some((f) => f.id === data.user.id)) return prev;
-        return [data.user, ...prev];
-      });
-      if (data.channelId) refreshChannel(data.channelId);
-      toast.push({ kind: 'success', title: 'Kết bạn thành công', body: `${data.user.name} và bạn đã là bạn bè.` });
-    });
-    s.on('friend:removed', ({ userId }: { userId: string }) => {
-      setFriends((prev) => prev.filter((f) => f.id !== userId));
-    });
 
     const goOnline = () => {
       if (!s.connected) s.connect();
@@ -740,79 +705,6 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
     [toast],
   );
 
-  const sendFriendRequest = useCallback(
-    async (targetUserId: string): Promise<boolean> => {
-      try {
-        const res = await api<{ ok: boolean; status: string; requestId?: string; channelId?: string }>('/api/friends/request', {
-          method: 'POST',
-          json: { targetUserId },
-        });
-        if (res.status === 'friend' && res.channelId) {
-          refreshChannel(res.channelId);
-          toast.push({ kind: 'success', title: 'Đã trở thành bạn bè!' });
-        } else {
-          toast.push({ kind: 'success', title: 'Đã gửi lời mời kết bạn' });
-        }
-        loadFriends();
-        return true;
-      } catch (e) {
-        toast.push({ kind: 'error', title: 'Không gửi được lời mời', body: (e as Error).message });
-        return false;
-      }
-    },
-    [loadFriends, refreshChannel, toast],
-  );
-
-  const acceptFriendRequest = useCallback(
-    async (requestId?: string, targetUserId?: string): Promise<Channel | null> => {
-      try {
-        const { channel } = await api<{ ok: boolean; channel: Channel }>('/api/friends/accept', {
-          method: 'POST',
-          json: { requestId, targetUserId },
-        });
-        dispatch({ type: 'CHANNEL_UPSERT', channel });
-        toast.push({ kind: 'success', title: 'Đã chấp nhận kết bạn' });
-        loadFriends();
-        return channel;
-      } catch (e) {
-        toast.push({ kind: 'error', title: 'Chấp nhận thất bại', body: (e as Error).message });
-        return null;
-      }
-    },
-    [loadFriends, toast],
-  );
-
-  const declineFriendRequest = useCallback(
-    async (requestId?: string, targetUserId?: string): Promise<boolean> => {
-      try {
-        await api('/api/friends/decline', {
-          method: 'POST',
-          json: { requestId, targetUserId },
-        });
-        loadFriends();
-        return true;
-      } catch (e) {
-        toast.push({ kind: 'error', title: 'Thao tác thất bại', body: (e as Error).message });
-        return false;
-      }
-    },
-    [loadFriends, toast],
-  );
-
-  const removeFriend = useCallback(
-    async (targetUserId: string): Promise<boolean> => {
-      try {
-        await api(`/api/friends/${targetUserId}`, { method: 'DELETE' });
-        toast.push({ kind: 'info', title: 'Đã huỷ kết bạn' });
-        setFriends((prev) => prev.filter((f) => f.id !== targetUserId));
-        return true;
-      } catch (e) {
-        toast.push({ kind: 'error', title: 'Huỷ kết bạn thất bại', body: (e as Error).message });
-        return false;
-      }
-    },
-    [toast],
-  );
 
   const upsertChannel = useCallback((channel: Channel) => {
     dispatch({ type: 'CHANNEL_UPSERT', channel });
@@ -828,12 +720,12 @@ export function ChatProvider({ me, onUnauthorized, children }: { me: User; onUna
     () => ({
       state, me, selectChannel, loadHistory, loadOlder, loadNewer, jumpTo, send, retry, discard, markRead, setTyping,
       openDirect, loadPins, editMessage, deleteMessage, togglePin, ackMessage, setNotifyLevel, upsertChannel, clearChat,
-      friends, incomingRequests, outgoingRequests, loadFriends, sendFriendRequest, acceptFriendRequest, declineFriendRequest, removeFriend,
+      contacts, loadContacts,
       socket,
     }),
     [state, me, selectChannel, loadHistory, loadOlder, loadNewer, jumpTo, send, retry, discard, markRead, setTyping,
       openDirect, loadPins, editMessage, deleteMessage, togglePin, ackMessage, setNotifyLevel, upsertChannel, clearChat,
-      friends, incomingRequests, outgoingRequests, loadFriends, sendFriendRequest, acceptFriendRequest, declineFriendRequest, removeFriend,
+      contacts, loadContacts,
       socket],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

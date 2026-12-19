@@ -38,6 +38,7 @@ router.get('/api/channels/:id', requireAuth, async (req: AuthenticatedRequest, r
 });
 
 router.patch('/api/channels/:id/settings', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (!(await checkChannelAccess(req.params.id, req.user!.id, req.user!.role)).membership) return res.status(403).json({error:"Không phải thành viên"});
   const { notifyLevel } = req.body;
   const channelId = req.params.id;
   const userId = req.user!.id;

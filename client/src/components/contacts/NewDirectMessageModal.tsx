@@ -14,11 +14,14 @@ export default function NewDirectMessageModal({ onClose }: { onClose: () => void
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    api<{ users: U[] }>('/api/users').then((r) => setUsers(r.users)).catch(() => setErr('Không tải được danh sách người dùng'));
-  }, []);
-
-  const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase();
-  const list = users.filter((u) => norm(u.name + ' ' + u.email).includes(norm(q)));
+    let active = true;
+    const timer = setTimeout(() => {
+      const url = q.trim() ? "/api/users/search?q=" + encodeURIComponent(q.trim()) : "/api/users";
+      api<{ users: U[] }>(url).then(r => { if(active){setUsers(r.users); setErr(null);} }).catch(() => {if(active) setErr("Không tải được danh sách người dùng");});
+    }, 250);
+    return () => {active = false; clearTimeout(timer);};
+  }, [q]);
+  const list = users;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" onClick={onClose}>

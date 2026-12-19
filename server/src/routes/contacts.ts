@@ -14,6 +14,7 @@ const router = Router();
 router.post('/api/direct', requireAuth, async (req: AuthenticatedRequest, res) => {
   const targetId = req.body.userId;
   const myId = req.user!.id;
+  if (typeof targetId !== "string" || !await prisma.user.findFirst({where:{id:targetId, locked:false},select:{id:true}})) return res.status(404).json({error:"Không tìm thấy người dùng"});
   if (targetId === myId) return res.status(400).json({ error: 'Không thể tự chat với chính mình' });
 
   let channel = await prisma.channel.findFirst({
@@ -42,7 +43,7 @@ router.post('/api/direct', requireAuth, async (req: AuthenticatedRequest, res) =
 });
 
 // Danh bạ thành viên Khoa & Lớp
-router.get('/api/friends', requireAuth, async (req: AuthenticatedRequest, res) => {
+router.get('/api/contacts', requireAuth, async (req: AuthenticatedRequest, res) => {
   const userId = req.user!.id;
   const users = await prisma.user.findMany({
     where: { id: { not: userId }, locked: false },
@@ -50,7 +51,7 @@ router.get('/api/friends', requireAuth, async (req: AuthenticatedRequest, res) =
     select: { id: true, name: true, email: true, avatar: true, role: true, studentCode: true, lastSeenAt: true },
   });
 
-  const friends = users.map((u) => ({
+  const contacts = users.map((u) => ({
     id: u.id,
     name: u.name,
     email: u.email,
@@ -62,82 +63,8 @@ router.get('/api/friends', requireAuth, async (req: AuthenticatedRequest, res) =
   }));
 
   res.json({
-    friends,
-    incomingRequests: [],
-    outgoingRequests: [],
+    contacts,
   });
-});
-
-router.post('/api/friends/request', requireAuth, async (req: AuthenticatedRequest, res) => {
-  const { targetUserId } = req.body;
-  const myId = req.user!.id;
-  if (!targetUserId || targetUserId === myId) {
-    return res.status(400).json({ error: 'Yêu cầu không hợp lệ' });
-  }
-
-  let channel = await prisma.channel.findFirst({
-    where: {
-      type: 'DIRECT',
-      AND: [
-        { members: { some: { userId: myId } } },
-        { members: { some: { userId: targetUserId } } },
-      ],
-    },
-  });
-
-  if (!channel) {
-    const targetUser = await prisma.user.findUnique({ where: { id: targetUserId } });
-    channel = await createDirectChannel(myId, targetUserId, targetUser?.name || 'Tin nhắn riêng');
-    const targetChannel = await getFormattedChannel(channel.id, targetUserId, targetUser?.role || 'STUDENT');
-    io.to(`user:${targetUserId}`).emit('channel:upsert', { channel: targetChannel });
-    io.in(`user:${targetUserId}`).socketsJoin(`channel:${channel.id}`);
-    io.in(`user:${myId}`).socketsJoin(`channel:${channel.id}`);
-  }
-
-  const ch = await getFormattedChannel(channel.id, myId, req.user!.role);
-  io.to(`user:${myId}`).emit('channel:upsert', { channel: ch });
-
-  res.json({ ok: true, status: 'friend', channelId: channel.id });
-});
-
-router.post('/api/friends/accept', requireAuth, async (req: AuthenticatedRequest, res) => {
-  const fromId = req.body.fromUserId || req.body.targetUserId;
-  const myId = req.user!.id;
-  if (!fromId) return res.status(400).json({ error: 'Yêu cầu không hợp lệ' });
-
-  let channel = await prisma.channel.findFirst({
-    where: {
-      type: 'DIRECT',
-      AND: [
-        { members: { some: { userId: myId } } },
-        { members: { some: { userId: fromId } } },
-      ],
-    },
-  });
-
-  if (!channel) {
-    const targetUser = await prisma.user.findUnique({ where: { id: fromId } });
-    channel = await createDirectChannel(myId, fromId, targetUser?.name || 'Tin nhắn riêng');
-    const targetChannel = await getFormattedChannel(channel.id, fromId, targetUser?.role || 'STUDENT');
-    io.to(`user:${fromId}`).emit('channel:upsert', { channel: targetChannel });
-    io.in(`user:${fromId}`).socketsJoin(`channel:${channel.id}`);
-    io.in(`user:${myId}`).socketsJoin(`channel:${channel.id}`);
-  }
-
-  const ch = await getFormattedChannel(channel.id, myId, req.user!.role);
-  res.json({ ok: true, channel: ch });
-});
-
-router.post('/api/friends/decline', requireAuth, async (_req, res) => {
-  res.json({ ok: true });
-});
-
-router.delete('/api/friends/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
-  const myId = req.user!.id;
-  const targetId = req.params.id;
-  if (!targetId || targetId === myId) return res.status(400).json({ error: 'Yêu cầu không hợp lệ' });
-
-  res.json({ ok: true });
 });
 
 router.get('/api/users/search', requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -148,6 +75,7 @@ router.get('/api/users/search', requireAuth, async (req: AuthenticatedRequest, r
   const users = await prisma.user.findMany({
     where: {
       id: { not: myId },
+      locked: false,
       OR: [
         await containsFilter('User', 'name', q),
         { email: { contains: q, mode: 'insensitive' } },
@@ -166,13 +94,13 @@ router.get('/api/users/search', requireAuth, async (req: AuthenticatedRequest, r
       role: u.role,
       studentCode: u.studentCode,
       online: onlineUsers.has(u.id),
-      friendStatus: 'friend',
     })),
   });
 });
 
-router.get('/api/users', requireAuth, async (_req, res) => {
+router.get('/api/users', requireAuth, async (req: AuthenticatedRequest, res) => {
   const users = await prisma.user.findMany({
+    where: {locked:false, id:{not:req.user!.id}},
     select: { id: true, name: true, email: true, avatar: true, role: true, studentCode: true },
     take: 100,
   });

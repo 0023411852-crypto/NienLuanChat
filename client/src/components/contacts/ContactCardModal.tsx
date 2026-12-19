@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { useChat } from '../../state/ChatContext';
 import { api } from '../../lib/api';
 import { roleLabel } from '../../lib/format';
-import type { ContactCardData, FriendUser, SearchUserResult } from '../../types';
+import type { ContactCardData, ContactUser, SearchUserResult } from '../../types';
 import Avatar from '../profile/Avatar';
 import Modal from '../common/Modal';
 import { ContactCardIcon, SearchIcon, SendIcon, UsersIcon, XIcon } from '../common/Icons';
@@ -13,23 +13,23 @@ interface ModalTheDanhBaProps {
 }
 
 export default function ContactCardModal({ onClose, onSelect }: ModalTheDanhBaProps) {
-  const { me, friends, state } = useChat();
+  const { me, contacts, state } = useChat();
   const [filter, setFilter] = useState('');
   const [searching, setSearching] = useState(false);
   const [exactUser, setExactUser] = useState<SearchUserResult | null>(null);
   const [searchedNotFound, setSearchedNotFound] = useState(false);
 
   // Lọc danh sách bạn bè theo tên / MSSV / email
-  const filteredFriends = useMemo(() => {
+  const filteredContacts = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    if (!q) return friends;
-    return friends.filter(
+    if (!q) return contacts;
+    return contacts.filter(
       (f) =>
         f.name.toLowerCase().includes(q) ||
         f.email.toLowerCase().includes(q) ||
         (f.studentCode && f.studentCode.toLowerCase().includes(q)),
     );
-  }, [friends, filter]);
+  }, [contacts, filter]);
 
   // Tìm kiếm chính xác người dùng khác qua MSSV / email nếu không có trong bạn bè
   const handleSearchExact = async (e?: React.FormEvent) => {
@@ -59,7 +59,7 @@ export default function ContactCardModal({ onClose, onSelect }: ModalTheDanhBaPr
     id: string;
     name: string;
     email: string;
-    role: FriendUser['role'];
+    role: ContactUser['role'];
     studentCode?: string | null;
     avatar?: string | null;
   }) => {
@@ -201,18 +201,18 @@ export default function ContactCardModal({ onClose, onSelect }: ModalTheDanhBaPr
         <div>
           <div className="flex items-center justify-between px-1 mb-2">
             <span className="text-xs font-semibold text-slate-400">
-              Danh bạ thành viên ({filteredFriends.length})
+              Danh bạ thành viên ({filteredContacts.length})
             </span>
           </div>
 
           <div className="max-h-60 overflow-y-auto space-y-1 pr-1">
-            {filteredFriends.length === 0 ? (
+            {filteredContacts.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center text-xs text-slate-400">
                 <UsersIcon className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600 mb-1.5" />
-                {friends.length === 0 ? 'Chưa có thành viên nào trong danh bạ.' : 'Không có thành viên nào khớp từ khoá.'}
+                {contacts.length === 0 ? 'Chưa có thành viên nào trong danh bạ.' : 'Không có thành viên nào khớp từ khoá.'}
               </div>
             ) : (
-              filteredFriends.map((f) => (
+              filteredContacts.map((f) => (
                 <div
                   key={f.id}
                   className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-white p-2.5 transition hover:bg-slate-50 hover:border-slate-200 dark:border-slate-800 dark:bg-[#2B2F35] dark:hover:bg-slate-800"

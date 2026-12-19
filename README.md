@@ -299,7 +299,7 @@ Hệ thống cung cấp API tìm kiếm `/api/search`, `/api/search/messages` v�
 | POST | `/api/channels/:id/messages` | Gửi tin qua REST (dự phòng, cũng chống trùng `clientId`) |
 | POST | `/api/channels/:id/read` | Đánh dấu đã đọc |
 | GET | `/api/sync?cursors={"<channelId>":<seq>}` | Tải bù tin bị lỡ theo con trỏ từng kênh + danh sách kênh mới nhất |
-| GET | `/api/friends` · `/api/users` · POST `/api/direct` | Danh bạ nội bộ (loại trừ tài khoản hiện tại và tài khoản bị khoá) · danh sách người dùng · mở/tạo tin nhắn riêng; không có luồng kết bạn |
+| GET | `/api/contacts` · `/api/users` · POST `/api/direct` | Danh bạ nội bộ (loại trừ tài khoản hiện tại và tài khoản bị khoá) · danh sách người dùng · mở/tạo tin nhắn riêng; không có luồng kết bạn |
 | GET | `/api/channels/:id/messages?around=<messageId>` | Ngữ cảnh quanh một tin (nhảy tới tin) |
 | PATCH · DELETE | `/api/messages/:id` | Sửa · xoá tin |
 | POST | `/api/messages/:id/pin` · GET `/api/channels/:id/pins` | Ghim/bỏ ghim `{ pinned }` · danh sách tin ghim |
@@ -355,7 +355,7 @@ Socket `message:send` giới hạn 30 tin / phút / người dùng; khi vượt 
 - **Phiên:** JWT mang `tokenVersion`; REST và Socket cùng kiểm tra trong CSDL (còn tồn tại, chưa khoá, phiên chưa bị thu hồi, vai trò lấy từ CSDL).
   Khoá tài khoản / đặt lại mật khẩu → mọi phiên cũ hết hiệu lực và socket đang mở bị ngắt ngay. Đổi vai trò → socket đang mở dùng vai trò mới.
   *Giới hạn:* `POST /api/auth/logout` chỉ đăng xuất máy hiện tại (xoá token phía client); `POST /api/auth/logout-all` thu hồi phiên ở mọi thiết bị.
-- **Một tài khoản – một phiên:** mỗi lần đăng nhập tăng `tokenVersion` nên token/cookie ở nơi khác hết hiệu lực; các kết nối realtime đang mở nhận `session:replaced` và bị ngắt (thiết bị cũ tự về màn hình đăng nhập). Mã QR link mời được tạo cục bộ bằng thư viện `qrcode` (không gửi link ra dịch vụ ngoài).
+- **Đa thiết bị** Đăng nhập mới giữ các phiên trước. Khoá tài khoản, đặt lại mật khẩu hoặc đăng xuất tất cả vẫn thu hồi phiên.
 - **Đăng ký công khai tắt mặc định** (`ALLOW_PUBLIC_REGISTER=false`): tài khoản do quản trị viên tạo / nhập CSV. Nếu bật, có thể giới hạn tên miền
   bằng `REGISTER_EMAIL_DOMAIN` (chỉ là lọc tên miền, không phải xác minh danh tính). Tài khoản tự đăng ký chỉ tự vào kênh thông báo chung.
 - Regression test: `cd server && npm run test:p0` (cần DB test đã `npm run db:reset`).

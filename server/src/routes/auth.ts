@@ -41,14 +41,7 @@ router.post('/api/auth/login', rateLimit('login', 30, 60_000), async (req, res) 
 
   clearFailedLogin(rateLimitKey);
 
-  // Một tài khoản chỉ có một phiên: tăng tokenVersion làm mọi token/cookie cũ hết hiệu lực,
-  // rồi đá các kết nối realtime ĐANG có (chốt danh sách trước, để kết nối của phiên mới không bị ngắt nhầm)
-  const stale = await io.in(`user:${user.id}`).fetchSockets();
-  const fresh = await prisma.user.update({ where: { id: user.id }, data: { tokenVersion: { increment: 1 } } });
-  for (const sk of stale) sk.emit('session:replaced');
-  if (stale.length) setTimeout(() => stale.forEach((sk) => sk.disconnect(true)), 300);
-
-  const token = signToken(fresh);
+  const token = signToken(user);
   setFileCookie(req, res, token);
   res.json({
     token,

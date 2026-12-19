@@ -147,29 +147,18 @@ export interface SearchResult extends Message {
   channel: { id: string; name: string; type: ChannelType; courseCode: string | null };
 }
 
-export type FriendStatus = 'none' | 'friend' | 'pending_sent' | 'pending_received';
 
-export interface FriendUser {
+export interface ContactUser {
   id: string;
   name: string;
   email: string;
   avatar: string | null;
   role: Role;
   studentCode?: string | null;
-  friendSince?: string;
   directKey?: string;
 }
 
-export interface FriendRequestItem {
-  id: string;
-  createdAt: string;
-  user: FriendUser;
-}
-
-export interface SearchUserResult extends User {
-  friendStatus: FriendStatus;
-  requestId?: string;
-}
+export type SearchUserResult = User;
 
 export interface ContactCardData {
   userId: string;

@@ -325,11 +325,13 @@ router.post('/api/admin/users/import', requireAuth, async (req: AuthenticatedReq
 });
 
 router.get('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (req.user!.role === "STUDENT") return res.status(403).json({error:"Không có quyền quản trị"});
   const type = req.query.type as string | undefined;
   const archived = req.query.archived === 'true' ? true : req.query.archived === 'false' ? false : undefined;
   const q = ((req.query.q as string) || '').trim();
 
-  let where: any = {};
+  let where: any = { type: { not: "DIRECT" } };
+  if (type === "DIRECT") return res.status(403).json({error:"Kênh riêng tư"});
   if (type) where.type = type;
   if (archived !== undefined) where.archived = archived;
   if (q) {
@@ -372,7 +374,9 @@ router.get('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest,
 });
 
 router.post('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (req.user!.role !== "ADMIN") return res.status(403).json({error:"Chỉ quản trị viên được tạo kênh chính thức"});
   const { type, name, courseCode, description, ownerIds, addAllUsers } = req.body;
+  if (!["CLASS","ANNOUNCEMENT"].includes(type ?? "CLASS")) return res.status(400).json({error:"Loại kênh không hợp lệ"});
   const channel = await prisma.channel.create({
     data: {
       type: type || 'CLASS',
@@ -405,6 +409,8 @@ router.post('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest
 });
 
 router.patch('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const access = await checkChannelAccess(req.params.id, req.user!.id, req.user!.role);
+  if (!access.canManage || (access.channel?.type !== "COMMUNITY" && req.user!.role !== "ADMIN")) return res.status(403).json({error:"Không có quyền sửa kênh"});
   const { name, description, courseCode, archived } = req.body;
   const updated = await prisma.channel.update({
     where: { id: req.params.id },
@@ -427,6 +433,7 @@ router.delete('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedR
   });
   if (!channel) return res.status(404).json({ error: 'Kênh không tồn tại' });
 
+  if (channel.type === "DIRECT") return res.status(403).json({error:"Không thể giải tán tin nhắn riêng"});
   const myMembership = channel.members.find((m) => m.userId === req.user!.id);
   const canDelete = req.user!.role === 'ADMIN' || myMembership?.role === 'OWNER';
   if (!canDelete) {

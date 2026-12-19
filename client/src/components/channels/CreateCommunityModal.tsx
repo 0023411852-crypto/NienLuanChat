@@ -19,13 +19,13 @@ export default function CreateCommunityModal({ onClose, onCreated }: ModalTaoCon
   const [avatarFile, setAnhDaiDienFile] = useState<File | null>(null);
   const [avatarPreview, setAnhDaiDienPreview] = useState<string | null>(null);
   const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
-  const [friends, setFriends] = useState<{ id: string; name: string; email: string; role: 'STUDENT' | 'LECTURER' | 'ADMIN'; studentCode: string | null; avatar: string | null }[]>([]);
+  const [contacts, setContacts] = useState<{ id: string; name: string; email: string; role: 'STUDENT' | 'LECTURER' | 'ADMIN'; studentCode: string | null; avatar: string | null }[]>([]);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    api<{ friends: typeof friends }>('/api/friends').then(({ friends: list }) => setFriends(list)).catch(() => setFriends([]));
+    api<{ contacts: typeof contacts }>('/api/contacts').then(({ contacts: list }) => setContacts(list)).catch(() => setContacts([]));
   }, []);
 
   useEffect(() => {
@@ -216,7 +216,7 @@ export default function CreateCommunityModal({ onClose, onCreated }: ModalTaoCon
             ))}
           </div>
           <UserPicker
-            options={friends}
+            options={contacts}
             exclude={[me.id, ...members.map(m => m.id)]}
             onPick={(user) => setMembers((current) => current.length < (me.role === 'LECTURER' ? 1999 : 100) ? [...current, user] : current)}
             placeholder="Tìm theo tên, email, MSSV hoặc chọn từ bạn bè..."

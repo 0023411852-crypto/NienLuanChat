@@ -10,7 +10,7 @@ import UserPicker from '../common/UserPicker';
 import { LockIcon, SearchIcon, TrashIcon } from '../common/Icons';
 
 interface Row { id: string; name: string; email: string; role: Role; studentCode: string | null; avatar: string | null; locked: boolean; memberRole: MemberRole; isMuted?: boolean }
-interface FriendOption { id: string; name: string; email: string; role: Role; studentCode: string | null; avatar: string | null; locked?: boolean }
+interface ContactOption { id: string; name: string; email: string; role: Role; studentCode: string | null; avatar: string | null; locked?: boolean }
 interface ChannelInfo { name: string; courseCode: string | null; type: string; createdById: string | null; isChannelLocked?: boolean; canManage?: boolean }
 
 const groupRoleLabel: Record<MemberRole, string> = { OWNER: 'Trưởng nhóm', MODERATOR: 'Phó nhóm', MEMBER: 'Thành viên' };
@@ -23,7 +23,7 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
   const [data, setData] = useState<{ channel: ChannelInfo; members: Row[] } | null>(null);
   const [bulk, setBulk] = useState('');
   const [filter, setFilter] = useState('');
-  const [friends, setFriends] = useState<FriendOption[]>([]);
+  const [contacts, setContacts] = useState<ContactOption[]>([]);
 
   const load = useCallback(() => {
     api<{ channel: ChannelInfo; members: Row[] }>(`/api/admin/channels/${channelId}/members`)
@@ -33,7 +33,7 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
   useEffect(load, [load]);
   useEffect(() => {
     let active = true;
-    api<{ friends: FriendOption[] }>('/api/friends').then((r) => { if (active) setFriends(r.friends); }).catch(() => { if (active) setFriends([]); });
+    api<{ contacts: ContactOption[] }>('/api/contacts').then((r) => { if (active) setContacts(r.contacts); }).catch(() => { if (active) setContacts([]); });
     return () => { active = false; };
   }, [channelId]);
 
@@ -211,7 +211,7 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
           <div className="space-y-5 border-t border-slate-100 pt-5 md:border-l md:border-t-0 md:pl-6 md:pt-0 dark:border-[#3A3F46]">
             <div>
               <h4 className={sectionTitle}>Thêm thành viên</h4>
-              <UserPicker options={friends} exclude={data?.members.map((m) => m.id)} onPick={(u) => add({ userIds: [u.id] })} placeholder="Tìm theo tên, email hoặc MSSV" />
+              <UserPicker options={contacts} exclude={data?.members.map((m) => m.id)} onPick={(u) => add({ userIds: [u.id] })} placeholder="Tìm theo tên, email hoặc MSSV" />
             </div>
             <div>
               <h4 className={sectionTitle}>Thêm nhiều người cùng lúc</h4>

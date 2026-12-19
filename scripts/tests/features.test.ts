@@ -235,32 +235,14 @@ async function login(email: string, password = 'SinhVien@123') {
 
     const searchUser = await request('/api/users/search?q=minh', { headers: { Authorization: `Bearer ${sv1.token}` } });
     assert(searchUser.ok && Array.isArray(searchUser.data.users), '40. Tìm kiếm người dùng trong danh bạ theo tên/email/MSSV');
-
-    // Danh bạ & Kết bạn
-    console.log('\n--- KHỐI 5: Bạn bè & Danh bạ Khoa (Cases 41-48) ---');
-    const friendsRes = await request('/api/friends', { headers: { Authorization: `Bearer ${sv1.token}` } });
-    assert(friendsRes.ok && Array.isArray(friendsRes.data.friends), '41. Lấy danh sách bạn bè & lời mời kết bạn (/api/friends)');
-
-    const sendReqRes = await request('/api/friends/request', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sv1.token}` },
-      body: JSON.stringify({ targetUserId: sv2.user.id }),
-    });
-    assert(sendReqRes.ok || sendReqRes.status === 400, '42. Gửi yêu cầu kết bạn tới người dùng khác');
-
-    const acceptRes = await request('/api/friends/accept', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sv2.token}` },
-      body: JSON.stringify({ fromUserId: sv1.user.id }),
-    });
-    assert(acceptRes.ok, '43. Chấp nhận kết bạn và tự động mở kênh nhắn tin riêng');
-
-    const unfriendRes = await request(`/api/friends/${sv2.user.id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${sv1.token}` },
-    });
-    assert(unfriendRes.ok, '44. Huỷ kết bạn với một người dùng thành công');
-
+    const headersDM = {Authorization: `Bearer ${sv1.token}`, "Content-Type": "application/json"};
+    const directory = await request("/api/contacts", {headers: headersDM});
+    assert(directory.ok && Array.isArray(directory.data.contacts), "41. Danh bạ");
+    const openDM = () => request("/api/direct", {method:"POST", headers:headersDM, body:JSON.stringify({userId:sv2.user.id})});
+    const firstDM = await openDM();
+    assert(firstDM.ok, "42. Nhắn trực tiếp");
+    assert((await openDM()).data.channel.id === firstDM.data.channel.id, "43. Dùng lại kênh");
+    assert((await request("/api/admin/channels",{headers:headersDM})).status === 403, "44. Sinh viên không quản trị kênh");
     const allUsers = await request('/api/users', { headers: { Authorization: `Bearer ${sv1.token}` } });
     assert(allUsers.ok && Array.isArray(allUsers.data.users), '45. Lấy danh sách thành viên khoa (/api/users)');
 

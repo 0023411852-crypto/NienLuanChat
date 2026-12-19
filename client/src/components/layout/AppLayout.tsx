@@ -168,7 +168,7 @@ export default function AppLayout({ onLogout }: { onLogout: () => void }) {
           </main>
         </div>
       ) : (
-        /* Contacts / Friends Tab */
+        /* Contacts Tab */
         <main className="flex min-w-0 flex-1 h-full overflow-hidden bg-white dark:bg-[#18191a]">
           <ContactsView onOpenDirect={handleOpenDirect} onOpenChannel={handleOpenChannel} />
         </main>

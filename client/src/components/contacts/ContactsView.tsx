@@ -2,7 +2,7 @@ import { useState, useMemo, type ReactNode } from 'react';
 import { useChat } from '../../state/ChatContext';
 import { roleLabel, channelTitle } from '../../lib/format';
 import { unaccent } from '../../lib/text';
-import type { Channel, FriendUser } from '../../types';
+import type { Channel, ContactUser } from '../../types';
 import Avatar from '../profile/Avatar';
 import { ChatBubbleIcon, HashIcon, MegaphoneIcon, SearchIcon, ShieldIcon, UsersIcon, XIcon } from '../common/Icons';
 
@@ -46,7 +46,7 @@ function groupByLetter<T>(items: T[], nameOf: (x: T) => string, sort: SortMode) 
 }
 
 export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaProps) {
-  const { state, friends, me } = useChat();
+  const { state, contacts, me } = useChat();
   const [roleFilter, setRoleFilter] = useState<RoleCategory>('ALL');
   const [keyword, setKeyword] = useState('');
   const [sort, setSort] = useState<SortMode>('AZ');
@@ -54,18 +54,18 @@ export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaP
 
   const counts: Record<RoleCategory, number> = useMemo(
     () => ({
-      ALL: friends.length,
-      STUDENT: friends.filter((f) => f.role === 'STUDENT').length,
-      LECTURER: friends.filter((f) => f.role === 'LECTURER').length,
-      ADMIN: friends.filter((f) => f.role === 'ADMIN').length,
+      ALL: contacts.length,
+      STUDENT: contacts.filter((f) => f.role === 'STUDENT').length,
+      LECTURER: contacts.filter((f) => f.role === 'LECTURER').length,
+      ADMIN: contacts.filter((f) => f.role === 'ADMIN').length,
       GROUPS: Object.values(state.channels).filter((c) => c.type !== 'DIRECT').length,
     }),
-    [friends, state.channels],
+    [contacts, state.channels],
   );
 
   const filteredMembers = useMemo(() => {
-    let base = friends;
-    if (roleFilter !== 'ALL' && roleFilter !== 'GROUPS') base = friends.filter((f) => f.role === roleFilter);
+    let base = contacts;
+    if (roleFilter !== 'ALL' && roleFilter !== 'GROUPS') base = contacts.filter((f) => f.role === roleFilter);
     if (onlineOnly) base = base.filter((f) => !!state.online[f.id]);
     const q = unaccent(keyword.trim());
     if (!q) return base;
@@ -75,7 +75,7 @@ export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaP
         unaccent(f.email).includes(q) ||
         (f.studentCode && unaccent(f.studentCode).includes(q)),
     );
-  }, [friends, keyword, roleFilter, onlineOnly, state.online]);
+  }, [contacts, keyword, roleFilter, onlineOnly, state.online]);
 
   const groups = useMemo(() => {
     const q = unaccent(keyword.trim());
@@ -220,7 +220,7 @@ export default function ContactsView({ onOpenDirect, onOpenChannel }: XemDanhBaP
                 {memberSections.map((sec) => (
                   <div key={sec.letter}>
                     <p className="px-3 pb-1 pt-3 text-[15px] font-semibold text-slate-800 dark:text-slate-100">{sec.letter}</p>
-                    {sec.items.map((f: FriendUser) => (
+                    {sec.items.map((f: ContactUser) => (
                       <div key={f.id} role="button" tabIndex={0} onClick={() => onOpenDirect(f.id)} onKeyDown={(e) => e.key === 'Enter' && onOpenDirect(f.id)} className={`${rowCls} cursor-pointer`}>
                         <Avatar id={f.id} name={f.name} src={f.avatar} size={48} online={!!state.online[f.id]} />
                         <div className="min-w-0 flex-1">
