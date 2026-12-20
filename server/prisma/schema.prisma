@@ -1,3 +1,4 @@
+// Các CHECK không âm được quản lý bằng migration 3_message_integrity (Prisma chưa biểu diễn CHECK).
 generator client {
   provider = "prisma-client-js"
   output   = "../src/generated/client"
@@ -115,7 +116,9 @@ model ChannelMember {
 
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadMessage Message? @relation("LastReadMessage", fields: [lastReadMessageId], references: [id], onDelete: SetNull)
 
+  @@index([lastReadMessageId])
   @@unique([channelId, userId])
   @@index([userId])
 }
@@ -144,6 +147,7 @@ model Message {
   channel     Channel      @relation(fields: [channelId], references: [id], onDelete: Cascade)
   replyTo     Message?     @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
   replies     Message[]    @relation("MessageReplies")
+  readByMembers ChannelMember[] @relation("LastReadMessage")
   attachments Attachment[]
   mentions    Mention[]
 

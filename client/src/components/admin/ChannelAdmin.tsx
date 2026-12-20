@@ -146,7 +146,7 @@ export default function ChannelAdmin() {
     setDel(null);
     try {
       await api(`/api/admin/channels/${c.id}`, { method: 'DELETE' });
-      toast.push({ kind: 'success', title: `Đã xoá kênh ${c.name}` });
+      toast.push({ kind: 'success', title: `Đã lưu trữ kênh ${c.name}` });
       load();
     } catch (e) {
       toast.push({ kind: 'error', title: (e as Error).message });
@@ -197,7 +197,7 @@ export default function ChannelAdmin() {
               <button className={btn.ghost} onClick={() => setMembers(c.id)}>Thành viên</button>
               {isAdmin && <button className={btn.ghost} onClick={() => setEdit(c)}>Sửa</button>}
               {isAdmin && <button className={btn.ghost} onClick={() => setArchive(c, !c.archived)}>{c.archived ? 'Khôi phục' : 'Lưu trữ'}</button>}
-              {isAdmin && <button className={`${btn.ghost} ml-auto text-rose-600`} onClick={() => setDel(c)}>Giải tán</button>}
+              {isAdmin && !c.archived && <button className={`${btn.ghost} ml-auto text-rose-600`} onClick={() => setDel(c)}>Lưu trữ</button>}
             </div>
           </div>
         ))}
@@ -206,9 +206,9 @@ export default function ChannelAdmin() {
       {edit && <ChannelForm channel={edit === 'new' ? undefined : edit} isAdmin={isAdmin} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); toast.push({ kind: 'success', title: 'Đã lưu kênh' }); }} />}
       {members && <MembersModal channelId={members} onClose={() => { setMembers(null); load(); }} />}
       {del && (
-        <Modal title="Giải tán kênh vĩnh viễn?" onClose={() => setDel(null)} width="max-w-sm"
-          footer={<><button className={btn.ghost} onClick={() => setDel(null)}>Huỷ</button><button className={btn.danger} onClick={() => remove(del)}>Giải tán vĩnh viễn</button></>}>
-          <p className="text-sm text-slate-600">Toàn bộ <b>{del.messageCount}</b> tin nhắn và tệp của <b>{del.name}</b> sẽ bị xoá vĩnh viễn. Hành động này không thể hoàn tác.</p>
+        <Modal title="Lưu trữ kênh?" onClose={() => setDel(null)} width="max-w-sm"
+          footer={<><button className={btn.ghost} onClick={() => setDel(null)}>Huỷ</button><button className={btn.danger} onClick={() => remove(del)}>Lưu trữ kênh</button></>}>
+          <p className="text-sm text-slate-600">Toàn bộ <b>{del.messageCount}</b> tin nhắn và tệp của <b>{del.name}</b> được giữ nguyên khi lưu trữ. Quản trị viên có thể khôi phục kênh.</p>
         </Modal>
       )}
     </div>

@@ -465,16 +465,16 @@ async function login(email: string, password = 'SinhVien@123') {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${admin.token}` },
     });
-    assert(delClassRes.ok, '79. Quản trị viên xoá bỏ lớp học phần thành công');
+    assert(delClassRes.ok, '79. Quản trị viên lưu trữ lớp học phần thành công');
 
     // Giải tán nhóm cộng đồng
     const disbandRes = await request(`/api/admin/channels/${comId}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${sv1.token}` },
     });
-    assert(disbandRes.ok, '80. Chủ nhóm giải tán được nhóm cộng đồng dù còn tin nhắn (xoá vĩnh viễn)');
+    assert(disbandRes.ok, '80. Chủ nhóm lưu trữ nhóm cộng đồng và bảo toàn tin nhắn');
     const afterDisband = await request(`/api/channels/${comId}`, { headers: { Authorization: `Bearer ${sv1.token}` } });
-    assert(afterDisband.status === 404 || afterDisband.status === 403, '80b. Nhóm đã giải tán không còn truy cập được');
+    assert(afterDisband.ok && afterDisband.data.channel.archived === true && afterDisband.data.channel.canPost === false, '80b. Nhóm lưu trữ còn đọc được nhưng không gửi tin');
 
     // Tính năng mở rộng: Preset SVG, Đổi Avatar
     console.log('\n--- KHỐI 8: Tính năng Mở rộng & Đa phương tiện (Cases 81-92) ---');

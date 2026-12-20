@@ -1,4 +1,3 @@
-import fs from 'fs';
 import crypto from 'crypto';
 /** Quản trị: thống kê, người dùng, kênh, thành viên */
 import { Router } from 'express';
@@ -519,16 +518,11 @@ router.delete('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedR
     });
   }
 
-  // Giải tán = xoá vĩnh viễn kênh cùng tin nhắn (cấm chat, liên kết mời, tệp... xoá theo cascade). Giao diện đã hỏi xác nhận.
-  const files = await prisma.attachment.findMany({ where: { channelId: channel.id }, select: { path: true } });
-  await prisma.channel.delete({ where: { id: req.params.id } });
-  // Dọn tệp đính kèm trên đĩa (lỗi xoá tệp không làm hỏng việc giải tán)
-  for (const f of files) {
-    try { fs.unlinkSync(f.path); } catch { /* đã mất hoặc không có quyền */ }
-  }
-  io.to(`channel:${req.params.id}`).emit('channel:removed', { channelId: req.params.id });
-  io.emit('channel:removed', { channelId: req.params.id });
-  res.json({ ok: true });
+  // Giữ kênh, thành viên, tin nhắn và tệp để không làm giảm số liệu lịch sử.
+  await prisma.channel.update({ where: { id: channel.id }, data: { archived: true } });
+  io.to(`channel:${channel.id}`).emit('channel:changed', { channelId: channel.id });
+  const formatted = await getFormattedChannel(channel.id, req.user!.id, req.user!.role);
+  res.json({ ok: true, archived: true, channel: formatted });
 });
 
 // Tra cứu người dùng cho việc gán quản lý / tạo kênh

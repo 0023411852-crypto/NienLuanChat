@@ -81,7 +81,7 @@ function MembersTab({ channel, part = 'list' }: { channel: Channel; part?: 'list
 
   const disbandModal = (
         <Modal
-          title="Xác nhận giải tán nhóm"
+          title="Xác nhận lưu trữ nhóm"
           onClose={() => setConfirmDisband(false)}
           width="max-w-sm"
           footer={
@@ -96,27 +96,27 @@ function MembersTab({ channel, part = 'list' }: { channel: Channel; part?: 'list
                   setDisbanding(true);
                   try {
                     await api(`/api/admin/channels/${channel.id}`, { method: 'DELETE' });
-                    toast.push({ kind: 'success', title: `Đã giải tán nhóm "${channel.name}"` });
+                    toast.push({ kind: 'success', title: `Đã lưu trữ nhóm "${channel.name}"` });
                     setConfirmDisband(false);
                     selectChannel(null);
                   } catch (e) {
-                    toast.push({ kind: 'error', title: 'Không thể giải tán nhóm', body: (e as Error).message });
+                    toast.push({ kind: 'error', title: 'Không thể lưu trữ nhóm', body: (e as Error).message });
                   } finally {
                     setDisbanding(false);
                   }
                 }}
               >
-                {disbanding ? 'Đang giải tán...' : 'Giải tán ngay'}
+                {disbanding ? 'Đang lưu trữ...' : 'Lưu trữ ngay'}
               </button>
             </>
           }
         >
           <div className="space-y-2">
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              Bạn có chắc chắn muốn giải tán nhóm <span className="font-semibold text-slate-800 dark:text-white">{channel.name}</span> không?
+              Bạn có chắc chắn muốn lưu trữ nhóm <span className="font-semibold text-slate-800 dark:text-white">{channel.name}</span> không?
             </p>
             <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
-              Nhóm và toàn bộ lịch sử tin nhắn sẽ bị xoá vĩnh viễn cho tất cả thành viên.
+              Nhóm chuyển sang chỉ đọc. Tin nhắn và tệp được giữ nguyên; quản trị viên có thể khôi phục nhóm.
             </p>
           </div>
         </Modal>
@@ -130,9 +130,9 @@ function MembersTab({ channel, part = 'list' }: { channel: Channel; part?: 'list
             <XIcon className="h-5 w-5" /> Rời nhóm
           </button>
         )}
-        {isOwner && channel.type !== 'DIRECT' && (
+        {isOwner && !channel.archived && channel.type !== 'DIRECT' && (
           <button onClick={() => setConfirmDisband(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] text-rose-600 hover:bg-slate-100 dark:text-rose-400 dark:hover:bg-white/5">
-            <TrashIcon className="h-5 w-5" /> Giải tán nhóm
+            <TrashIcon className="h-5 w-5" /> Lưu trữ nhóm
           </button>
         )}
         {confirmDisband && disbandModal}

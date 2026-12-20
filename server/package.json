@@ -5,16 +5,16 @@
   "main": "dist/index.js",
   "scripts": {
     "dev": "npx tsx watch src/index.ts",
-    "build": "tsc",
+    "build": "tsc && node scripts/copy-prisma-client.cjs",
     "start": "node dist/index.js",
-    "db:migrate": "npx prisma db push",
+    "db:migrate": "npx prisma migrate deploy && npx prisma generate",
     "db:deploy": "npx prisma migrate deploy",
     "db:baseline": "npx prisma migrate resolve --applied 0_init",
     "db:status": "npx prisma migrate status",
     "db:push": "npx prisma db push",
     "db:generate": "npx prisma generate",
     "db:seed": "npx tsx src/db/seed.ts",
-    "db:reset": "npx prisma db push --force-reset && npx tsx src/db/seed.ts",
+    "db:reset": "npx prisma migrate reset --force --skip-seed && npx prisma generate && npx tsx src/db/seed.ts",
     "test:realtime": "npx tsx ../scripts/tests/realtime.test.ts",
     "test:features": "npx tsx ../scripts/tests/features.test.ts",
     "test:security": "npx tsx ../scripts/tests/security.test.ts",
@@ -24,7 +24,8 @@
     "test:p1": "npx tsx ../scripts/tests/p1.test.ts",
     "test:p2": "npx tsx ../scripts/tests/p2.test.ts",
     "test": "npx tsx ../scripts/tests/run-tests.ts",
-    "bench": "npx tsx ../scripts/bench/latency.ts"
+    "bench": "npx tsx ../scripts/bench/latency.ts",
+    "test:constraints": "npx tsx ../scripts/tests/constraints.test.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

@@ -147,6 +147,7 @@ function MessageItem({
   m: UiMessage; mine: boolean; grouped: boolean; online: boolean; channel: Channel; meId: string;
   mentioned: boolean; actions: MessageActions; tokens?: string[];
 }) {
+  const { me } = useChat();
   const [editing, setEditing] = useState(false);
   // Giống Zalo: dấu đã gửi/nhận/xem ẩn, bấm vào tin của mình mới hiện
   const [showStatus, setShowStatus] = useState(false);
@@ -196,7 +197,7 @@ function MessageItem({
       }`}
       onContextMenu={(e) => {
         e.preventDefault();
-        if ((mine || channel.canModerate) && sent && !deleted && !editing) {
+        if (me.role !== 'ADMIN' && !channel.archived && (mine || channel.canModerate) && sent && !deleted && !editing) {
           actions.onDelete(m);
         }
       }}
@@ -345,7 +346,7 @@ function MessageItem({
               {m.pinned ? <PinIcon className="h-3.5 w-3.5" /> : <PinOutlineIcon className="h-3.5 w-3.5" />}
             </button>
           )}
-          {mine && !contactCard && (
+          {mine && channel.canPost && !contactCard && (
             <button
               onClick={() => { setDraft(m.content); setEditing(true); }}
               className="rounded p-1 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
@@ -354,7 +355,7 @@ function MessageItem({
               <EditIcon className="h-3.5 w-3.5" />
             </button>
           )}
-          {(mine || channel.canModerate) && (
+          {me.role !== 'ADMIN' && !channel.archived && (mine || channel.canModerate) && (
             <button
               onClick={() => actions.onDelete(m)}
               className="rounded p-1 text-xs text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"

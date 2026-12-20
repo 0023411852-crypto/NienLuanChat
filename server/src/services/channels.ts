@@ -146,7 +146,7 @@ export async function getFormattedChannel(channelId: string, userId: string, rol
     canPin: access.canPin,
     canModerate: isMod,
     canMentionAll: isMod,
-    canManage: isMod,
+    canManage: access.canManage,
     notifyLevel: m?.notifyLevel || 'DEFAULT',
     lastReadMessageId: m?.lastReadMessageId || null,
     lastReadSeq,
@@ -170,9 +170,11 @@ export async function getFormattedChannel(channelId: string, userId: string, rol
 /**
  * Chính sách quyền tập trung cho một Khoa (REST và Socket đều gọi hàm này):
  * - DIRECT: chỉ 2 người tham gia mới xem/gửi; ADMIN KHÔNG được bỏ qua (không đọc tin riêng của người khác).
- * - ANNOUNCEMENT: mọi tài khoản nội bộ xem được; chỉ GV/ADMIN (hoặc quản lý kênh) được đăng.
+ * - ANNOUNCEMENT: mọi tài khoản nội bộ xem được; chỉ GV (hoặc quản lý kênh không phải ADMIN) được đăng.
  * - CLASS / COMMUNITY: phải là thành viên; ADMIN được xem/quản trị để phục vụ quản lý kênh.
- * - Quản lý (canManage/canModerate): ADMIN (trừ DM), OWNER/MODERATOR, hoặc GV phụ trách lớp học phần đó.
+ * - canManage: ADMIN (trừ DM), OWNER/MODERATOR theo loại kênh, hoặc GV phụ trách lớp.
+ * - canModerate: như canManage nhưng không bao gồm ADMIN.
+ * - ADMIN chỉ đọc nội dung: không gửi/sửa/thu hồi/ghim, vẫn quản lý tài khoản/kênh.
  * - Kênh archived: chỉ đọc; bị cấm chat / khoá chat: không gửi.
  */
 export type ChannelAccess = {
@@ -204,15 +206,17 @@ export async function checkChannelAccess(channelId: string, userId: string, user
   const isAdmin = userRole === 'ADMIN' && !isDirect; // ADMIN không có quyền đặc biệt trong DM
   const isOwnerOrMod = membership?.role === 'OWNER' || membership?.role === 'MODERATOR';
   const isClassLecturer = channel.type === 'CLASS' && userRole === 'LECTURER' && membership?.role === 'OWNER';
-  const canModerate = !isDirect && (isAdmin || (channel.type === 'CLASS' ? isClassLecturer : isOwnerOrMod));
+  const canManage = !isDirect && (isAdmin || (channel.type === 'CLASS' ? isClassLecturer : isOwnerOrMod));
+  const canModerate = userRole !== 'ADMIN' && canManage;
 
   const canView = isDirect ? !!membership : isAnnouncement ? true : !!membership || isAdmin;
   let canPost = canView && (isAnnouncement ? userRole !== 'STUDENT' || isOwnerOrMod : !!membership || isAdmin);
+  if (userRole === 'ADMIN') canPost = false; // Admin chỉ đọc nội dung, vẫn quản lý tài khoản/kênh.
   if (channel.archived) canPost = false; // kênh đã lưu trữ: chỉ đọc
   if (canPost && channel.chatLocked && !canModerate) canPost = false;
   const banned = !!membership && (await isBanned(channelId, userId));
   if (banned) canPost = false;
 
-  const canPin = canView && !channel.archived && (canModerate || (isDirect && !!membership));
-  return { channel, membership, canView, canPost, canPin, canManage: canModerate, canModerate, banned };
+  const canPin = canView && !channel.archived && userRole !== 'ADMIN' && (canModerate || (isDirect && !!membership));
+  return { channel, membership, canView, canPost, canPin, canManage, canModerate, banned };
 }

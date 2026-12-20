@@ -39,6 +39,7 @@ async function findOwnDuplicate(clientId: string) {
 
 // ---------------------------------------------------------------- GỬI TIN
 export async function sendMessage(user: AuthUser, data: any): Promise<Result<{ message: any; duplicate?: boolean }>> {
+  if (user.role === 'ADMIN') return fail('FORBIDDEN', 'Quản trị viên chỉ có quyền xem tin nhắn và thống kê');
   const channelId = data?.channelId;
   const clientId = data?.clientId;
   const content = data?.content ?? '';
@@ -157,6 +158,7 @@ async function emitUpdated(id: string) {
 }
 
 export async function editMessage(user: AuthUser, messageId: unknown, content: unknown): Promise<Result<{ message: any }>> {
+  if (user.role === 'ADMIN') return fail('FORBIDDEN', 'Quản trị viên không có quyền sửa, thu hồi hoặc ghim tin nhắn');
   const r = await loadForAction(user, messageId);
   if ('err' in r) return r.err!;
   const { msg, access } = r;
@@ -174,12 +176,14 @@ export async function editMessage(user: AuthUser, messageId: unknown, content: u
 }
 
 export async function deleteMessage(user: AuthUser, messageId: unknown): Promise<Result<{ message: any }>> {
+  if (user.role === 'ADMIN') return fail('FORBIDDEN', 'Quản trị viên không có quyền sửa, thu hồi hoặc ghim tin nhắn');
   const r = await loadForAction(user, messageId);
   if ('err' in r) return r.err!;
   const { msg, access } = r;
   const own = msg.senderId === user.id;
   if (!own && !access.canModerate) return fail('FORBIDDEN', 'Bạn không có quyền thu hồi tin này');
   if (access.channel.archived) return fail('FORBIDDEN', 'Kênh đã được lưu trữ, chỉ có thể đọc');
+  // Thu hồi chỉ đánh dấu deletedAt; giữ bản ghi, nội dung gốc và tổng số tin.
   if (!msg.deletedAt) {
     await prisma.message.update({ where: { id: msg.id }, data: { deletedAt: new Date(), pinned: false, pinnedAt: null, pinnedById: null } });
   }
@@ -187,6 +191,7 @@ export async function deleteMessage(user: AuthUser, messageId: unknown): Promise
 }
 
 export async function pinMessage(user: AuthUser, messageId: unknown, pinned: unknown): Promise<Result<{ message: any }>> {
+  if (user.role === 'ADMIN') return fail('FORBIDDEN', 'Quản trị viên không có quyền sửa, thu hồi hoặc ghim tin nhắn');
   const r = await loadForAction(user, messageId);
   if ('err' in r) return r.err!;
   const { msg, access } = r;
