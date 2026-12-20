@@ -207,39 +207,10 @@ async function main() {
       clientId: 'seed-web-1',
       channelId: chWeb.id,
       senderId: gvAn.id,
-      content: 'Chào các bạn sinh viên lớp Phát triển ứng dụng Web (CT299-01). Thầy gửi các bạn Đề cương môn học và Slide bài giảng Tuần 1 đính kèm bên dưới.',
+      content: 'Chào các bạn sinh viên lớp Phát triển ứng dụng Web (CT299-01). Các bạn xem Đề cương môn học và chuẩn bị cho buổi học Tuần 1.',
       pinned: true,
       pinnedAt: new Date(),
       pinnedById: gvAn.id,
-    },
-  });
-
-  // Đính kèm 2 tệp vào tin nhắn msgWeb1
-  await prisma.attachment.create({
-    data: {
-      filename: 'De_cuong_chi_tiet_CT299.pdf',
-      mime: 'application/pdf',
-      size: 1048576,
-      isImage: false,
-      path: 'uploads/de_cuong_CT299.pdf',
-      url: '/uploads/de_cuong_CT299.pdf',
-      channelId: chWeb.id,
-      uploaderId: gvAn.id,
-      messageId: msgWeb1.id,
-    },
-  });
-
-  await prisma.attachment.create({
-    data: {
-      filename: 'Slide_BaiGiang_Tuan01.pdf',
-      mime: 'application/pdf',
-      size: 2097152,
-      isImage: false,
-      path: 'uploads/slide_tuan_1.pdf',
-      url: '/uploads/slide_tuan_1.pdf',
-      channelId: chWeb.id,
-      uploaderId: gvAn.id,
-      messageId: msgWeb1.id,
     },
   });
 
@@ -248,7 +219,7 @@ async function main() {
       clientId: 'seed-web-2',
       channelId: chWeb.id,
       senderId: sv1.id,
-      content: 'Dạ em đại diện lớp cảm ơn Thầy ạ! Em đã tải đề cương về và thông báo cho các bạn.',
+      content: 'Dạ em đại diện lớp cảm ơn Thầy ạ! Em sẽ nhắc các bạn đọc đề cương trước buổi học.',
       replyToId: msgWeb1.id,
     },
   });

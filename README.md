@@ -16,7 +16,7 @@ Nhắn tin **thời gian thực**, **đồng bộ trạng thái đã đọc** tr
 
 ## Milestone 1 — đã làm được
 
-- **Đăng ký / đăng nhập** bằng email + mật khẩu (bcrypt), cấp JWT; tài khoản bị khoá không đăng nhập được.
+- **Đăng nhập bằng tài khoản do quản trị viên cấp** bằng email + mật khẩu (bcrypt), cấp JWT; tài khoản bị khoá không đăng nhập được.
 - **4 loại kênh**: Thông báo, Lớp học phần, Tin nhắn riêng và **Cộng đồng** (có nút `+` để mở tin nhắn riêng với bất kỳ ai, hoặc bấm vào tên thành viên).
 - **Danh bạ nội bộ**: hiển thị tất cả thành viên không bị khoá (trừ tài khoản hiện tại), chia thành 3 nhóm **Sinh viên / Giảng viên / Quản trị viên**, phân trang 50 người/lần, lọc theo lớp học phần, lớp hành chính, khóa và tìm kiếm theo tên, MSSV hoặc email và mở tin nhắn riêng trực tiếp. Ứng dụng không còn quy trình gửi, duyệt hoặc huỷ kết bạn.
 - **Nhắn tin realtime** qua Socket.IO, xác thực JWT ngay lúc bắt tay (handshake). Mỗi tin có `clientId` (UUID do client sinh) → server **chống gửi trùng** và trả `ack`.
@@ -292,7 +292,8 @@ Hệ thống cung cấp API tìm kiếm `/api/search`, `/api/search/messages` v�
 
 | Method | Đường dẫn | Mô tả |
 |---|---|---|
-| POST | `/api/auth/register` · `/api/auth/login` | Đăng ký / đăng nhập → `{ token, user }` |
+| POST | `/api/auth/login` | Đăng nhập → `{ token, user }` |
+| POST | `/api/auth/register` | Luôn từ chối 403; tài khoản do quản trị viên cấp |
 | GET | `/api/auth/me` | Thông tin người dùng hiện tại |
 | GET | `/api/channels` · `/api/channels/:id` | Kênh của tôi (kèm số chưa đọc, tin cuối, thành viên) |
 | GET | `/api/channels/:id/messages?before=<seq>&limit=30` | Lịch sử (tin cũ hơn); `?after=<seq>` để lấy tin mới hơn. `seq` đánh số riêng từng kênh |
@@ -329,7 +330,7 @@ Socket `message:send` giới hạn 30 tin / phút / người dùng; khi vượt 
 - **npm 11 báo `install-scripts ... not covered by allowScripts`** → đã khai báo sẵn trong `package.json` gốc; nếu vẫn báo, chạy
   `npm install-scripts approve @prisma/client @prisma/engines prisma esbuild` rồi `npm rebuild`.
 - **Đăng nhập xong không thấy kênh** → chạy lại `npm run db:seed`.
-- **Ảnh mẫu không hiện (404)** → thư mục `server/uploads/` bị xoá; chạy lại `npm run db:seed` để chép lại tệp mẫu.
+- **Thử gửi tệp trên bản cài mới** → tải tệp của bạn lên trong khung chat. Dữ liệu mẫu không cài sẵn tệp đính kèm.
 - **Không bật được thông báo đẩy** → trình duyệt đã chặn quyền thông báo cho trang (bấm biểu tượng ổ khoá trên thanh địa chỉ để cho phép), hoặc đang mở bằng IP LAN qua HTTP (Web Push cần `localhost` hoặc HTTPS).
 - **Tải tệp báo "Loại tệp không được hỗ trợ"** → chỉ các đuôi trong danh sách cho phép; ảnh/PDF còn bị kiểm tra nội dung thật (đổi đuôi `.exe` thành `.png` sẽ bị chặn).
 
@@ -356,8 +357,7 @@ Socket `message:send` giới hạn 30 tin / phút / người dùng; khi vượt 
   Khoá tài khoản / đặt lại mật khẩu → mọi phiên cũ hết hiệu lực và socket đang mở bị ngắt ngay. Đổi vai trò → socket đang mở dùng vai trò mới.
   *Giới hạn:* `POST /api/auth/logout` chỉ đăng xuất máy hiện tại (xoá token phía client); `POST /api/auth/logout-all` thu hồi phiên ở mọi thiết bị.
 - **Đa thiết bị** Đăng nhập mới giữ các phiên trước. Khoá tài khoản, đặt lại mật khẩu hoặc đăng xuất tất cả vẫn thu hồi phiên.
-- **Đăng ký công khai tắt mặc định** (`ALLOW_PUBLIC_REGISTER=false`): tài khoản do quản trị viên tạo / nhập CSV. Nếu bật, có thể giới hạn tên miền
-  bằng `REGISTER_EMAIL_DOMAIN` (chỉ là lọc tên miền, không phải xác minh danh tính). Tài khoản tự đăng ký chỉ tự vào kênh thông báo chung.
+- **Tài khoản do quản trị viên cấp**: quản trị viên tạo tài khoản sinh viên, giảng viên hoặc nhập danh sách CSV. Giao diện không có chức năng tự đăng ký; API đăng ký công khai luôn từ chối, kể cả khi cấu hình môi trường cũ còn tồn tại.
 - Regression test: `cd server && npm run test:p0` (cần DB test đã `npm run db:reset`).
 
 ## Đồng bộ, hàng đợi và giới hạn (nhóm P1)

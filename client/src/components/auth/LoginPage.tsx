@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { api, ApiError } from '../../lib/api';
 import type { User } from '../../types';
 
@@ -9,31 +9,16 @@ const DEMO = [
 ];
 
 export default function LoginPage({ onLogin }: { onLogin: (token: string, user: User) => void }) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [studentCode, setStudentCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  // Đăng ký công khai do server cấu hình (mặc định tắt)
-  const [allowRegister, setAllowRegister] = useState(false);
-  useEffect(() => {
-    api<{ allowRegister: boolean }>('/api/auth/config').then((c) => setAllowRegister(!!c.allowRegister)).catch(() => setAllowRegister(false));
-  }, []);
-
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
-      const res =
-        mode === 'login'
-          ? await api<{ token: string; user: User }>('/api/auth/login', { method: 'POST', json: { email, password } })
-          : await api<{ token: string; user: User }>('/api/auth/register', {
-              method: 'POST',
-              json: { email, password, name, studentCode: studentCode || undefined },
-            });
+      const res = await api<{ token: string; user: User }>('/api/auth/login', { method: 'POST', json: { email, password } });
       onLogin(res.token, res.user);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Có lỗi xảy ra');
@@ -93,31 +78,19 @@ export default function LoginPage({ onLogin }: { onLogin: (token: string, user: 
       {/* Nửa phải: tờ giấy trắng với form */}
       <section className="flex items-center justify-center bg-white px-6 py-12 dark:bg-[#1C1F26]">
         <div className="w-full max-w-[360px]">
-          <h1 className="text-[28px] font-bold tracking-[-0.015em] text-slate-900 dark:text-white">{mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}</h1>
+          <h1 className="text-[28px] font-bold tracking-[-0.015em] text-slate-900 dark:text-white">Đăng nhập</h1>
           <p className="mb-8 mt-1.5 text-slate-500 dark:text-slate-400">
-            {mode === 'login' ? 'Dùng email trường cấp cho bạn.' : 'Tài khoản mới mặc định là sinh viên.'}
+            Dùng tài khoản do quản trị viên cấp cho bạn.
           </p>
 
           <form onSubmit={submit} className="space-y-[18px]">
-            {mode === 'register' && (
-              <>
-                <div>
-                  <label className={label} htmlFor="reg-name">Họ và tên</label>
-                  <input id="reg-name" className={input} value={name} onChange={(e) => setName(e.target.value)} required placeholder="Nguyễn Văn A" />
-                </div>
-                <div>
-                  <label className={label} htmlFor="reg-code">Mã số sinh viên</label>
-                  <input id="reg-code" className={input} value={studentCode} onChange={(e) => setStudentCode(e.target.value)} placeholder="0023411852" />
-                </div>
-              </>
-            )}
             <div>
               <label className={label} htmlFor="login-email">Email</label>
               <input id="login-email" className={input} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="mssv@khoachat.edu.vn" autoComplete="username" />
             </div>
             <div>
               <label className={label} htmlFor="login-pw">Mật khẩu</label>
-              <input id="login-pw" className={input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
+              <input id="login-pw" className={input} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
             </div>
             {error && <div className="rounded-[10px] border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">{error}</div>}
             <button
@@ -125,39 +98,28 @@ export default function LoginPage({ onLogin }: { onLogin: (token: string, user: 
               disabled={loading}
               className="h-12 w-full rounded-[10px] bg-sky-600 text-base font-semibold text-white transition hover:bg-sky-700 disabled:opacity-60 dark:bg-sky-400 dark:text-[#16112A] dark:hover:bg-sky-300"
             >
-              {loading ? 'Đang đăng nhập...' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
+              {loading ? 'Đang đăng nhập...' : 'Đăng nhập'}
             </button>
           </form>
 
           <div className="mt-7 border-t border-slate-200 pt-5 text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-            {!allowRegister && mode === 'login' ? (
-              <p>Chưa có tài khoản? Liên hệ văn phòng khoa để được cấp. Mỗi tài khoản chỉ đăng nhập ở một nơi tại một thời điểm.</p>
-            ) : (
-              <p>
-                {mode === 'login' ? 'Chưa có tài khoản? ' : 'Đã có tài khoản? '}
-                <button className="font-semibold text-sky-600 hover:underline dark:text-sky-400" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(null); }}>
-                  {mode === 'login' ? 'Tạo tài khoản' : 'Đăng nhập'}
-                </button>
-              </p>
-            )}
+            <p>Chưa có tài khoản? Liên hệ quản trị viên khoa để được cấp tài khoản.</p>
 
-            {mode === 'login' && (
-              <div className="mt-5">
-                <p className="mb-2 font-medium text-slate-600 dark:text-slate-300">Điền nhanh tài khoản thử</p>
-                <div className="flex flex-wrap gap-2">
-                  {DEMO.map((d) => (
-                    <button
-                      key={d.email}
-                      type="button"
-                      onClick={() => { setEmail(d.email); setPassword(d.password); }}
-                      className="rounded-lg border border-slate-300 px-3 py-1.5 text-[13px] text-slate-700 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-sky-950/50 dark:hover:text-sky-300"
-                    >
-                      {d.label}
-                    </button>
-                  ))}
-                </div>
+            <div className="mt-5">
+              <p className="mb-2 font-medium text-slate-600 dark:text-slate-300">Điền nhanh tài khoản thử</p>
+              <div className="flex flex-wrap gap-2">
+                {DEMO.map((d) => (
+                  <button
+                    key={d.email}
+                    type="button"
+                    onClick={() => { setEmail(d.email); setPassword(d.password); }}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-[13px] text-slate-700 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-sky-950/50 dark:hover:text-sky-300"
+                  >
+                    {d.label}
+                  </button>
+                ))}
               </div>
-            )}
+            </div>
           </div>
         </div>
       </section>
