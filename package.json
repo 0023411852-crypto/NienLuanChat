@@ -17,7 +17,8 @@
     "test": "npm run test -w server"
   },
   "devDependencies": {
-    "concurrently": "^9.2.5"
+    "concurrently": "^9.2.5",
+    "prisma": "^6.19.3"
   },
   "allowScripts": {
     "@prisma/client@6.19.3": true,
@@ -25,5 +26,9 @@
     "esbuild@0.28.2": true,
     "esbuild@0.25.12": true,
     "prisma@6.19.3": true
+  },
+  "overrides": {
+    "deepmerge-ts": "8.0.3",
+    "effect": "3.22.1"
   }
 }

@@ -70,7 +70,7 @@ Nhắn tin **thời gian thực**, **đồng bộ trạng thái đã đọc** tr
 
 ### 1. Yêu cầu
 
-- **Node.js 20 trở lên** (kèm npm) — kiểm tra: `node -v`
+- **Node.js 20 trở lên** (kèm npm) — kiểm tra: `node -v` và `npm -v`. Bản vá thư viện đã được kiểm thử bằng Node.js 24.18.0, npm 11.16.0.
 - **Docker Desktop** (để chạy PostgreSQL bằng docker-compose) — *hoặc* PostgreSQL 14+ cài trực tiếp.
 
 ### 2. Chạy PostgreSQL bằng Docker
@@ -88,10 +88,20 @@ docker compose ps           # trạng thái phải là "healthy"
 
 ### 3. Cài thư viện & cấu hình
 
-```bash
-npm ci                                       # cài đúng phiên bản khóa cho cả server và client
-cp server/.env.example server/.env           # Windows: copy server\.env.example server\.env
+Chạy tại thư mục gốc source, nơi có `package.json` và `docker-compose.yml`.
+Chỉ cần cài một lần cho cả hai workspace; giữ nguyên `package-lock.json` và `overrides` trong `package.json`.
+
+Windows PowerShell (chỉ chép `.env` khi cài lần đầu):
+
+```powershell
+npm ci
+Copy-Item server/.env.example server/.env
 ```
+
+macOS/Linux dùng `cp server/.env.example server/.env` thay cho `Copy-Item`.
+Prisma CLI hiện ở root workspace và được cài bởi `npm ci`; không cần cài Prisma toàn cục.
+Cần cài cả devDependencies để chạy migration, tạo Prisma Client và build ứng dụng.
+Sửa `DATABASE_URL` trong `server/.env` theo ví dụ Docker bên dưới; file `.env.example` dùng thông tin giữ chỗ.
 
 `server/.env`:
 
@@ -125,8 +135,31 @@ npm run dev            # chạy song song server (cổng 4001) và client (cổn
 ```
 
 Mở **http://localhost:5173** và đăng nhập bằng một tài khoản bên dưới.
-Client (Vite) chuyển tiếp `/api` và `/socket.io` sang server nên không cần cấu hình CORS khi phát triển.
+Client (Vite) chuyển tiếp `/api` sang backend. Socket.IO kết nối trực tiếp cổng 4001 khi frontend chạy cổng 5173; `CLIENT_ORIGIN` phải khớp địa chỉ mở frontend.
 Điện thoại cùng mạng Wi-Fi có thể mở `http://<IP-máy-tính>:5173`.
+
+### Cập nhật bản vá trên máy đã có dữ liệu
+
+Sao lưu CSDL, giữ nguyên `server/.env`, `server/uploads` và `server/.vapid.json`.
+Dừng ứng dụng trước khi cài lại thư viện; trên Windows, backend đang chạy có thể khóa DLL của Prisma.
+Từ thư mục gốc source:
+
+```bash
+git pull --ff-only
+npm ci
+npm run db:generate -w server
+npm audit
+npm run dev
+```
+
+Bản cập nhật thư viện này không thay đổi schema hoặc migration. Nếu đang nâng từ bản source cũ hơn,
+kiểm tra `npm run db:status -w server` và áp dụng migration còn thiếu theo
+[quy trình an toàn](docs/DATABASE_INTEGRITY.md). Không chạy `db:seed` hay `db:reset` trên CSDL cần giữ.
+Không chép đè `.env` đang dùng bằng `.env.example` khi cập nhật.
+
+Nếu muốn kiểm tra bản build, chạy `npm run build`. Để chạy backend từ bản build,
+dừng backend dev rồi chạy `npm start -w server`; frontend build được xem bằng `npm run preview -w client`.
+Khi frontend dùng cổng khác 5173, cấu hình proxy/API, `VITE_SOCKET_URL` và `CLIENT_ORIGIN` tương ứng.
 
 ### 6. Kiểm thử tự động
 
@@ -472,3 +505,6 @@ với `ON DELETE SET NULL`, chỉ mục và 9 ràng buộc CHECK không âm. Ph�
 `db:push` chỉ phục vụ thử nghiệm, không thay thế `db:migrate`/`db:deploy`.
 Admin chỉ đọc nội dung và xem thống kê, không gửi/sửa/thu hồi/ghim tin; vẫn cấp tài khoản và quản lý kênh.
 Thu hồi tin dùng `deletedAt`; thao tác giải tán cũ chuyển thành lưu trữ kênh để giữ số liệu lịch sử.
+
+
+Chi tiết phiên bản vá thư viện và cách kiểm tra lại: [DEPENDENCY_SECURITY.md](docs/DEPENDENCY_SECURITY.md).
