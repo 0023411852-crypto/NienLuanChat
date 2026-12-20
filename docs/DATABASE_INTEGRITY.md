@@ -8,14 +8,13 @@ Khi bản ghi tin bị xóa ở mức bảo trì CSDL, con trỏ tham chiếu t�
 Ứng dụng thu hồi tin bằng cách đặt `deletedAt`, không xóa bản ghi, không xóa nội dung gốc.
 API che nội dung và tệp của tin đã thu hồi. Tổng tin thống kê bao gồm cả tin đã thu hồi.
 
-Migration `3_message_integrity` thêm CHECK >= 0 cho:
+Các CHECK >= 0 còn hiệu lực từ migration `3_message_integrity`:
 
 - `User.tokenVersion`.
 - `Channel.lastSeq`.
 - `ChannelMember.lastReadSeq`, `lastDeliveredSeq`, `clearedSeq`.
 - `Message.seq`.
 - `Attachment.size`.
-- `invite_links.maxUses`, `usedCount` (maxUses được phép NULL).
 
 Số chưa đọc và tổng số tin trên màn hình là giá trị truy vấn/tính toán, không phải cột lưu riêng.
 Prisma chưa biểu diễn CHECK trong schema; SQL migration là nguồn quản lý các CHECK này.
@@ -56,7 +55,9 @@ Bản build dùng CommonJS để chạy bằng `npm start -w server`; test chuy�
 chỉ nhận database có tên bắt đầu `constraints_verify` hoặc `constraints_test` để tránh chạy nhầm.
 Sau khi migrate/khôi phục dữ liệu vào CSDL kiểm tra, đặt DATABASE_URL cho CSDL đó rồi chạy
 `npm run test:constraints -w server`. Không chạy test trên CSDL đang dùng.
-Bộ kiểm thử kiểm tra 9 CHECK âm, FK/SET NULL, quyền admin qua REST/Socket, xóa mềm,
+Migration `4_remove_invite_links` loại bỏ bảng kỹ thuật liên kết mời cùng hai CHECK trên bảng đó. Không dùng CASCADE để bảo vệ các bảng khác, không thay đổi tin nhắn hoặc thành viên hiện có. Các liên kết đã tạo sẽ mất hiệu lực; sao lưu trước khi nâng cấp.
+
+Bộ kiểm thử kiểm tra 7 CHECK âm, xác nhận bảng liên kết mời đã được loại bỏ, FK/SET NULL, quyền admin qua REST/Socket, xóa mềm,
 ẩn nội dung đã thu hồi và lưu trữ/khôi phục kênh không làm mất lịch sử.
 
 ## Đoạn mô tả dùng trong báo cáo

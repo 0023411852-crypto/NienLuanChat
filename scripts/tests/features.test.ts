@@ -326,17 +326,14 @@ async function login(email: string, password = 'SinhVien@123') {
     });
     assert(svLockFail.status === 403, '58. Chặn thành viên thường tự ý khoá/mở chat nhóm (403)');
 
-    // Tạo link mời tham gia nhóm
-    const inviteRes = await request(`/api/admin/channels/${comId}/invite`, { headers: { Authorization: `Bearer ${sv1.token}` } });
-    assert(inviteRes.ok, '59. Lấy liên kết & mã mời tham gia nhóm (Invite Link)');
-
-    // Bật liên kết mời
-    const toggleInvite = await request(`/api/admin/channels/${comId}/invite`, {
+    // Các đường dẫn tham gia cũ không còn được hỗ trợ.
+    const removedRoute = await request(`/api/admin/channels/${comId}/invite`, { headers: { Authorization: `Bearer ${sv1.token}` } });
+    assert(removedRoute.status === 404, '59. API xem liên kết mời cũ không còn hoạt động');
+    const removedJoin = await request('/api/channels/join/obsolete-token', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sv1.token}` },
-      body: JSON.stringify({ active: true }),
+      headers: { Authorization: `Bearer ${sv2.token}` },
     });
-    assert(toggleInvite.ok, '60. Bật/tắt trạng thái hoạt động của liên kết mời nhóm');
+    assert(removedJoin.status === 404, '60. API tham gia bằng liên kết cũ không còn hoạt động');
 
     // Xoá thành viên khỏi kênh
     const removeMember = await request(`/api/admin/channels/${comId}/members/${sv2.user.id}`, {

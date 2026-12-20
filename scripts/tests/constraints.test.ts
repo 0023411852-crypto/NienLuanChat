@@ -52,6 +52,8 @@ async function main() {
     if (i === 79) throw Error('Server unavailable: ' + logs);
     await new Promise(r => setTimeout(r, 250));
   }
+  const removedTable = await prisma.$queryRaw<{ exists: boolean }[]>`SELECT to_regclass('public.invite_links') IS NOT NULL AS "exists"`;
+  assert.equal(removedTable[0].exists, false); pass('obsolete invitation table removed');
   const admin = await prisma.user.findUniqueOrThrow({ where: { email: 'admin@khoachat.edu.vn' } });
   const student = await prisma.user.findUniqueOrThrow({ where: { email: 'sv01@khoachat.edu.vn' } });
   const lecturer = await prisma.user.findUniqueOrThrow({ where: { email: 'gv.an@khoachat.edu.vn' } });
@@ -59,11 +61,10 @@ async function main() {
   fixtureIds.push(channel.id);
   const own = await prisma.message.create({ data: { channelId: channel.id, senderId: student.id, seq: 1, clientId: `constraint-student-${channel.id}`, content: 'original' } });
   const adminMessage = await prisma.message.create({ data: { channelId: channel.id, senderId: admin.id, seq: 2, clientId: `constraint-admin-${channel.id}`, content: 'admin historical' } });
-  const invite = await prisma.inviteLink.create({ data: { code: `constraint-${channel.id}`, channelId: channel.id, createdBy: lecturer.id } });
   const checks: [string, string, string, string][] = [
     ['User', 'tokenVersion', 'id', student.id], ['Channel', 'lastSeq', 'id', channel.id],
     ['ChannelMember', 'lastReadSeq', 'userId', student.id], ['ChannelMember', 'lastDeliveredSeq', 'userId', student.id], ['ChannelMember', 'clearedSeq', 'userId', student.id],
-    ['Message', 'seq', 'id', own.id], ['invite_links', 'maxUses', 'code', invite.code], ['invite_links', 'usedCount', 'code', invite.code],
+    ['Message', 'seq', 'id', own.id],
   ];
   const attachment = await prisma.attachment.create({ data: { filename: 'constraint.txt', mime: 'text/plain', size: 0, path: 'constraint.txt', url: '', channelId: channel.id, uploaderId: student.id } });
   checks.push(['Attachment', 'size', 'id', attachment.id]);

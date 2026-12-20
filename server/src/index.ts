@@ -16,7 +16,6 @@ import searchRoutes from './routes/search';
 import pushRoutes from './routes/push';
 import adminRoutes from './routes/admin';
 import moderationRoutes from './routes/moderation';
-import invitesRoutes from './routes/invites';
 import uploadsRoutes from './routes/uploads';
 import './realtime/socket';
 
@@ -44,7 +43,6 @@ app.use(searchRoutes);
 app.use(pushRoutes);
 app.use(adminRoutes);
 app.use(moderationRoutes);
-app.use(invitesRoutes);
 app.use(uploadsRoutes);
 
 // Không khớp route API nào

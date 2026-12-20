@@ -50,8 +50,8 @@ Mở **http://localhost:5173**. Backend chạy ở cổng **4001**.
 Dữ liệu ban đầu gồm 8 tài khoản, 4 kênh và 7 tin nhắn.
 
 **Nếu dùng CSDL nộp bài:** nhập `KhoaChat.sql` và chép thư mục `uploads` theo
-`HUONG_DAN.txt` trong ZIP. Bỏ qua `db:migrate` và `db:seed` ở bước 3;
-chạy `npm run db:generate -w server` rồi `npm run dev`.
+`HUONG_DAN.txt` trong ZIP. Bỏ qua `db:seed` ở bước 3; sau khi nhập CSDL có lịch sử migration,
+chạy `npm run db:migrate` rồi `npm run dev`.
 
 > `db:seed` và `db:reset` xóa dữ liệu cũ. Không chạy khi CSDL có dữ liệu cần giữ.
 
@@ -69,7 +69,7 @@ Admin cấp tài khoản cho sinh viên, giảng viên; ứng dụng không cho 
 
 - Luôn chạy lệnh tại thư mục gốc source; dùng `npm ci` để cài đúng phiên bản đã khóa.
 - Khi cập nhật: dừng web, giữ `.env`, `server/uploads` và `server/.vapid.json`;
-  chạy `git pull --ff-only`, `npm ci`, `npm run db:generate -w server`, rồi `npm run dev`.
-- Nếu bản cập nhật có migration mới, sao lưu CSDL và xem [hướng dẫn migration](docs/DATABASE_INTEGRITY.md).
+  sao lưu CSDL, chạy `git pull --ff-only`, `npm ci`, `npm run db:migrate`, rồi `npm run dev`.
+- Migration mới chỉ loại bỏ bảng liên kết mời cũ; không xóa tài khoản, kênh, thành viên, tin nhắn hay tệp. Xem [hướng dẫn migration](docs/DATABASE_INTEGRITY.md).
 - `npm run build`: kiểm tra và tạo bản build. `npm audit`: kiểm tra cảnh báo thư viện.
 - Chi tiết các bản vá: [DEPENDENCY_SECURITY.md](docs/DEPENDENCY_SECURITY.md).

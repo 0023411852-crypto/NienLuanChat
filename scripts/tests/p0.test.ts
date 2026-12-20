@@ -116,11 +116,14 @@ async function run() {
   assert.equal(anMembers.status, 200, 'GV phụ trách lớp vẫn quản lý được thành viên');
   pass('GV chỉ quản lý thành viên lớp mình phụ trách');
 
-  const sv2Invite = await request(`/api/admin/channels/${ct299.id}/invite`, { method: 'POST', token: sv2.token, json: {} });
-  assert.equal(sv2Invite.status, 403, `Thành viên thường không được tạo link mời, nhận ${sv2Invite.status}`);
-  const dmInvite = await request(`/api/admin/channels/${dm.id}/invite`, { method: 'POST', token: gvAn.token, json: {} });
-  assert.equal(dmInvite.status, 400, `Không được tạo link mời cho DM, nhận ${dmInvite.status}`);
-  pass('Link mời: chỉ người quản lý, không áp dụng cho DM');
+  // Kiểm tra các API liên kết đã bị loại bỏ, kể cả với người quản lý.
+  for (const method of ['GET', 'POST', 'DELETE']) {
+    const removed = await request(`/api/admin/channels/${ct299.id}/invite`, { method, token: gvAn.token });
+    assert.equal(removed.status, 404);
+  }
+  const removedJoin = await request('/api/channels/join/obsolete-token', { method: 'POST', token: sv2.token });
+  assert.equal(removedJoin.status, 404);
+  pass('Các API liên kết mời cũ đều trả 404');
 
   // ---------------------------------------------------------------- P0-04
   console.log('\n--- P0-04 Idempotency ---');

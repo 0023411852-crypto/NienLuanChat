@@ -67,7 +67,6 @@ model User {
   mentions          Mention[]
   pushSubscriptions PushSubscription[]
   bans              ChannelBan[]       @relation("BannedUser")
-  invitesCreated    InviteLink[]
 
   @@index([adminClass])
   @@index([cohort])
@@ -97,7 +96,6 @@ model Channel {
   messages    Message[]
   attachments Attachment[]
   bans        ChannelBan[]
-  inviteLinks InviteLink[]
 }
 
 model ChannelMember {
@@ -217,22 +215,4 @@ model ChannelBan {
 
   @@id([channelId, userId])
   @@map("channel_bans")
-}
-
-/// Liên kết mời vào kênh
-model InviteLink {
-  code      String    @id
-  channelId String
-  createdBy String
-  expiresAt DateTime?
-  maxUses   Int?
-  usedCount Int       @default(0)
-  revoked   Boolean   @default(false)
-  createdAt DateTime  @default(now())
-
-  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  creator User    @relation(fields: [createdBy], references: [id], onDelete: Cascade)
-
-  @@index([channelId])
-  @@map("invite_links")
 }

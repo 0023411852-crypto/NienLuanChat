@@ -8,8 +8,6 @@ import AdminPage from '../admin/AdminPage';
 import NavRail, { type MainNavTab } from './NavRail';
 import ContactsView from '../contacts/ContactsView';
 import EditAvatarModal from '../profile/EditAvatarModal';
-import { api } from '../../lib/api';
-import { useToast } from '../../state/toast';
 
 function useHash() {
   const [hash, setHash] = useState(location.hash);
@@ -23,13 +21,11 @@ function useHash() {
 
 export default function AppLayout({ onLogout }: { onLogout: () => void }) {
   const { state, me, selectChannel, openDirect } = useChat();
-  const toast = useToast();
   const [activeTab, setActiveTab] = useState<MainNavTab>('chats');
   const [panel, setPanel] = useState<PanelTab | null>(() => window.innerWidth < 1024 ? null : (localStorage.getItem('khoachat.panel') as PanelTab | null) || 'members');
   const [search, setSearch] = useState<{ channelId?: string } | null>(null);
   const [showChinhSuaAnhDaiDien, setShowChinhSuaAnhDaiDien] = useState(false);
   const hash = useHash();
-  const joinToken = hash.match(/^#\/join\/([A-Za-z0-9_-]{40,50})$/)?.[1] ?? null;
   const adminRoute = hash.startsWith('#/admin') && me.role === 'ADMIN' ? hash.slice('#/admin'.length).replace(/^\//, '') : null;
 
   useEffect(() => {
@@ -40,23 +36,6 @@ export default function AppLayout({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     if (me.role === 'ADMIN' && !location.hash) location.hash = '#/admin';
   }, [me.role]);
-
-  useEffect(() => {
-    if (!joinToken || !state.ready) return;
-    let active = true;
-    api<{ channel: { id: string } }>(`/api/channels/join/${joinToken}`, { method: 'POST', json: {} })
-      .then(({ channel }) => {
-        if (!active) return;
-        location.hash = '#/';
-        selectChannel(channel.id);
-        setActiveTab('chats');
-        toast.push({ kind: 'success', title: 'Đã tham gia nhóm' });
-      })
-      .catch((e) => {
-        if (active) toast.push({ kind: 'error', title: (e as Error).message || 'Không thể tham gia nhóm' });
-      });
-    return () => { active = false; };
-  }, [joinToken, state.ready, selectChannel, toast]);
 
   const totalUnread = useMemo(
     () => Object.values(state.channels).reduce((acc, c) => acc + (c.unreadCount || 0), 0),

@@ -65,7 +65,7 @@ Các lệnh db:seed, npm test và test:* chỉ chạy khi DATABASE_URL trỏ CSD
 - [semver advisory](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
 
 
-## Kết quả kiểm thử thực tế
+## Kết quả kiểm thử thực tế (bản vá thư viện trước khi loại bỏ liên kết mời)
 
 Bản cài sạch bằng npm ci và bản làm việc đều báo npm audit 0 lỗ hổng;
 npm ls xác nhận hai phụ thuộc Prisma được overridden hợp lệ.
@@ -90,5 +90,5 @@ upload và hiển thị file ở người nhận, xem lại lịch sử sau relo
 Kiểm thử Web Push dùng dịch vụ HTTPS giả và bỏ kiểm tra chứng chỉ CHỈ trong tiến trình test.
 Không bật NODE_TLS_REJECT_UNAUTHORIZED=0 khi chạy ứng dụng chính.
 
-Dấu kiểm nội dung và số bản ghi cả 9 bảng nghiệp vụ cùng mọi file uploads không thay đổi.
+Tại thời điểm bản vá thư viện này, dấu kiểm nội dung và số bản ghi cả 9 bảng nghiệp vụ cùng mọi file uploads không thay đổi.
 CSDL chính giữ nguyên 10 tài khoản, 17 kênh, 85 tin nhắn và 13 bản ghi đính kèm.
