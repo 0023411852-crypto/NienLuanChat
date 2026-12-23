@@ -1,3 +1,4 @@
+import { readMemberFile, uniqueMembers } from '../../lib/memberFile';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { roleLabel } from '../../lib/format';
@@ -7,7 +8,7 @@ import type { MemberRole, Role } from '../../types';
 import Avatar from '../profile/Avatar';
 import Modal, { btn, inputCls } from '../common/Modal';
 import UserPicker from '../common/UserPicker';
-import { LockIcon, SearchIcon, TrashIcon } from '../common/Icons';
+import { LockIcon, SearchIcon, TrashIcon, UploadIcon } from '../common/Icons';
 
 interface Row { id: string; name: string; email: string; role: Role; studentCode: string | null; avatar: string | null; locked: boolean; memberRole: MemberRole; isMuted?: boolean }
 interface ContactOption { id: string; name: string; email: string; role: Role; studentCode: string | null; avatar: string | null; locked?: boolean }
@@ -33,11 +34,11 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
 
   const add = async (body: { userIds?: string[]; identifiers?: string[] }) => {
     try {
-      const r = await api<{ added: number; alreadyMember: number; notFound: string[] }>(`/api/admin/channels/${channelId}/members`, { method: 'POST', json: body });
+      const r = await api<{ added: number; alreadyMember: number; skippedAdmins: number; notFound: string[] }>(`/api/admin/channels/${channelId}/members`, { method: 'POST', json: body });
       toast.push({
-        kind: r.notFound.length ? 'error' : 'success',
+        kind: r.notFound.length || r.skippedAdmins ? 'error' : 'success',
         title: `Đã thêm ${r.added} thành viên`,
-        body: [r.alreadyMember ? `${r.alreadyMember} người đã có trong nhóm` : '', r.notFound.length ? `Không tìm thấy: ${r.notFound.slice(0, 5).join(', ')}${r.notFound.length > 5 ? '...' : ''}` : ''].filter(Boolean).join(' · ') || undefined,
+        body: [r.skippedAdmins ? 'Đã bỏ qua tài khoản quản trị viên' : '', r.alreadyMember ? `${r.alreadyMember} người đã có trong nhóm` : '', r.notFound.length ? `Không tìm thấy: ${r.notFound.slice(0, 5).join(', ')}${r.notFound.length > 5 ? '...' : ''}` : ''].filter(Boolean).join(' · ') || undefined,
       });
       load();
       return true;
@@ -91,7 +92,31 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
     }
   };
 
-  const ids = bulk.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
+  const ids = uniqueMembers(bulk);
+  const [pending, setPending] = useState(false);
+
+  async function importMembers(file: File) {
+    setPending(true);
+    try {
+      if (file.size > 1024 * 1024) throw new Error('Vui lòng chọn tệp dưới 1 MB.');
+      const entries = readMemberFile(await file.text());
+      setBulk(previous => uniqueMembers([previous, ...entries].join('\n')).join('\n'));
+    } catch (error) {
+      toast.push({ kind: 'error', title: (error as Error).message });
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function submitMembers() {
+    setPending(true);
+    try {
+      if (await add({ identifiers: ids })) setBulk('');
+    } finally {
+      setPending(false);
+    }
+  }
+
   const q = filter.trim().toLowerCase();
   const shown = (data?.members ?? []).filter((m) => !q || `${m.name} ${m.email} ${m.studentCode ?? ''}`.toLowerCase().includes(q));
   const lockable = !!data && (data.channel.type === 'CLASS' || data.channel.type === 'COMMUNITY') && canManage;
@@ -206,13 +231,21 @@ export default function MembersModal({ channelId, onClose }: { channelId: string
           <div className="space-y-5 border-t border-slate-100 pt-5 md:border-l md:border-t-0 md:pl-6 md:pt-0 dark:border-[#3A3F46]">
             <div>
               <h4 className={sectionTitle}>Thêm thành viên</h4>
-              <UserPicker  exclude={data?.members.map((m) => m.id)} onPick={(u) => add({ userIds: [u.id] })} placeholder="Tìm theo tên, email hoặc MSSV" />
+              <UserPicker excludeAdmins exclude={data?.members.map((m) => m.id)} onPick={(u) => add({ userIds: [u.id] })} placeholder="Tìm theo tên, email hoặc MSSV" />
             </div>
             <div>
               <h4 className={sectionTitle}>Thêm nhiều người cùng lúc</h4>
-              <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">Dán email hoặc MSSV, mỗi người một dòng.</p>
-              <textarea value={bulk} onChange={(e) => setBulk(e.target.value)} rows={6} className={`${inputCls} font-mono text-xs`} placeholder={'B2100006\nsv07@khoachat.edu.vn'} />
-              <button className={`${btn.primary} mt-2 w-full`} disabled={!ids.length} onClick={async () => { if (await add({ identifiers: ids })) setBulk(''); }}>
+              <label className={`${btn.secondary} mb-2 flex cursor-pointer items-center justify-center gap-2`}>
+                <UploadIcon /> Chọn tệp CSV hoặc TXT
+                <input type="file" accept=".csv,.txt" className="sr-only" disabled={pending} onChange={e => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void importMembers(file);
+                }} />
+              </label>
+              <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">Dùng CSV sinh viên hoặc nhập email, MSSV của tài khoản đã có, mỗi người một dòng.</p>
+              <textarea disabled={pending} value={bulk} onChange={(e) => setBulk(e.target.value)} rows={5} className={`${inputCls} font-mono text-xs`} placeholder={'B2100006\nsv07@khoachat.edu.vn'} />
+              <button className={`${btn.primary} mt-2 w-full`} disabled={pending || !ids.length} onClick={submitMembers}>
                 {ids.length ? `Thêm ${ids.length} người` : 'Thêm vào nhóm'}
               </button>
             </div>

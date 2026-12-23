@@ -23,7 +23,7 @@ type Tx = { $queryRaw: PrismaClient['$queryRaw'] };
 export async function nextSeq(tx: Tx, channelId: string): Promise<number> {
   const rows = await tx.$queryRaw<{ lastSeq: number }[]>`
     UPDATE "Channel" SET "lastSeq" = "lastSeq" + 1
-    WHERE id = ${channelId}
+    WHERE id = ${channelId} AND "deletedAt" IS NULL
     RETURNING "lastSeq"`;
   if (!rows[0]) throw Object.assign(new Error('Kênh không tồn tại'), { code: 'NOT_FOUND' });
   return rows[0].lastSeq;
@@ -64,7 +64,32 @@ export const prisma = base.$extends({
     },
     // Cột tìm kiếm không dấu cho tên người dùng / kênh / tệp: luôn ghi kèm khi tạo hoặc đổi tên
     user: searchable('name', 'nameSearch'),
-    channel: searchable('name', 'nameSearch'),
+    // Keep historical rows while excluding removed classes from chat, sync and search.
+    channel: {
+      ...searchable('name', 'nameSearch'),
+      async findUnique({ args, query }) {
+        args.where.deletedAt = null;
+        return query(args);
+      },
+      async findMany({ args, query }) {
+        args.where = { ...args.where, deletedAt: null };
+        return query(args);
+      },
+      async count({ args, query }) {
+        args.where = { ...args.where, deletedAt: null };
+        return query(args);
+      },
+    },
+    channelMember: {
+      async findMany({ args, query }) {
+        args.where = { AND: [args.where ?? {}, { channel: { deletedAt: null } }] };
+        return query(args);
+      },
+      async findUnique({ args, query }) {
+        args.where.AND = [args.where.AND ?? {}, { channel: { deletedAt: null } }].flat();
+        return query(args);
+      },
+    },
     attachment: searchable('filename', 'filenameSearch'),
   },
 });

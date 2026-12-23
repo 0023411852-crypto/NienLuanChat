@@ -82,6 +82,7 @@ model Channel {
   semester    String? // học kỳ: 1 | 2 | Hè
   academicYear String? // năm học, VD: 2026-2027
   avatar      String?
+  deletedAt   DateTime?
   archived    Boolean     @default(false)
   // Bộ đếm seq của kênh: mỗi tin mới tăng 1 (cấp trong transaction) -> seq đánh số riêng từng kênh
   lastSeq     Int         @default(0)

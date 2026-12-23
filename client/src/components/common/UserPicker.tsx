@@ -8,8 +8,8 @@ import { inputCls } from './Modal';
 export interface LookupUser { id: string; name: string; email: string; role: Role; studentCode: string | null; avatar: string | null }
 
 /** Ô tìm người dùng (tên / email / MSSV) -> chọn */
-export default function UserPicker({ onPick, exclude = [], role, placeholder = 'Tìm theo tên, email hoặc MSSV...', options }: {
-  onPick: (u: LookupUser) => void; exclude?: string[]; role?: Role; placeholder?: string;
+export default function UserPicker({ onPick, exclude = [], excludeAdmins = false, role, placeholder = 'Tìm theo tên, email hoặc MSSV...', options }: {
+  onPick: (u: LookupUser) => void; exclude?: string[]; excludeAdmins?: boolean; role?: Role; placeholder?: string;
   options?: LookupUser[];
 }) {
   const [q, setQ] = useState('');
@@ -43,7 +43,7 @@ export default function UserPicker({ onPick, exclude = [], role, placeholder = '
     }, 200);
     return () => window.clearTimeout(t);
   }, [q, role, open, options]);
-  const shown = list.filter((u) => !exclude.includes(u.id));
+  const shown = list.filter((u) => (!excludeAdmins || u.role !== 'ADMIN') && !exclude.includes(u.id));
   return (
     <div className="relative">
       <input value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} placeholder={placeholder} className={inputCls} autoComplete="off" name="khoachat-user-search" />

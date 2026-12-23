@@ -39,7 +39,7 @@ router.get('/api/admin/stats', requireAuth, async (req: AuthenticatedRequest, re
     ] = await Promise.all([
       prisma.user.groupBy({ by: ['role'], _count: { id: true } }),
       prisma.user.count({ where: { locked: true } }),
-      prisma.channel.groupBy({ by: ['type'], _count: { id: true } }),
+      prisma.channel.groupBy({ where: { deletedAt: null }, by: ['type'], _count: { id: true } }),
       prisma.channel.count({ where: { archived: true } }),
       prisma.message.count(),
       prisma.attachment.count(),
@@ -430,7 +430,7 @@ router.post('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest
   }
   const { type, name, courseCode, description, ownerIds, addAllUsers } = req.body;
   if (!['CLASS','ANNOUNCEMENT'].includes(type ?? 'CLASS')) return res.sendStatus(400);
-  if ((type ?? 'CLASS') === 'CLASS' && ownerIds !== undefined) {
+  if (ownerIds !== undefined) {
     if (!Array.isArray(ownerIds) || ownerIds.some(id => typeof id !== 'string') ||
         await prisma.user.count({where:{id:{in:ownerIds},role:'LECTURER',locked:false}}) !== ownerIds.length)
       return res.status(400).json({error:'Chọn giảng viên phụ trách hợp lệ'});
@@ -446,16 +446,16 @@ router.post('/api/admin/channels', requireAuth, async (req: AuthenticatedRequest
       academicYear,
       description: description || null,
       members: {
-        create: [
-          { userId: req.user!.id, role: 'OWNER' },
-          ...(ownerIds || []).filter((id: string) => id !== req.user!.id).map((id: string) => ({ userId: id, role: 'OWNER' })),
-        ],
+        create: (ownerIds ?? []).map((userId: string) => ({ userId, role: 'OWNER' })),
       },
     },
   });
 
   if (addAllUsers) {
-    const allUsers = await prisma.user.findMany({ where: { locked: false }, select: { id: true } });
+    const allUsers = await prisma.user.findMany({
+      where: { locked: false, role: { in: ['LECTURER', 'STUDENT'] } },
+      select: { id: true },
+    });
     for (const u of allUsers) {
       await prisma.channelMember.upsert({
         where: { channelId_userId: { channelId: channel.id, userId: u.id } },
@@ -495,6 +495,21 @@ router.patch('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedRe
   io.to(`channel:${updated.id}`).emit('channel:changed', { channelId: updated.id });
   const ch = await getFormattedChannel(updated.id, req.user!.id, req.user!.role);
   res.json({ channel: ch });
+});
+
+router.delete('/api/admin/channels/:id/class', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (req.user!.role !== 'ADMIN') return res.sendStatus(403);
+  const id = req.params.id;
+  const result = await prisma.channel.updateMany({
+    where: { id, type: 'CLASS', deletedAt: null },
+    data: { deletedAt: new Date(), archived: true },
+  });
+  if (!result.count) return res.status(404).json({ error: 'Không tìm thấy nhóm học phần' });
+
+  const room = `channel:${id}`;
+  io.to(room).emit('channel:removed', { channelId: id });
+  io.in(room).socketsLeave(room);
+  res.json({ ok: true });
 });
 
 router.delete('/api/admin/channels/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -611,6 +626,7 @@ router.post('/api/admin/channels/:id/members', requireAuth, async (req: Authenti
   const { userIds = [], identifiers = [] } = req.body;
   let added = 0;
   let alreadyMember = 0;
+  let skippedAdmins = 0;
   const notFound: string[] = [];
 
   const currentMemberSet = new Set(channel.members.map((m) => m.userId));
@@ -622,6 +638,10 @@ router.post('/api/admin/channels/:id/members', requireAuth, async (req: Authenti
         continue;
       }
       const u = await prisma.user.findUnique({ where: { id: uid } });
+      if (u?.role === 'ADMIN') {
+        skippedAdmins++;
+        continue;
+      }
       if (!u) {
         notFound.push(uid);
         continue;
@@ -648,6 +668,10 @@ router.post('/api/admin/channels/:id/members', requireAuth, async (req: Authenti
           ],
         },
       });
+      if (u?.role === 'ADMIN') {
+        skippedAdmins++;
+        continue;
+      }
       if (!u) {
         notFound.push(trimmed);
         continue;
@@ -668,7 +692,7 @@ router.post('/api/admin/channels/:id/members', requireAuth, async (req: Authenti
 
   io.to(`channel:${channel.id}`).emit('channel:changed', { channelId: channel.id });
 
-  res.json({ added, alreadyMember, notFound });
+  res.json({ added, alreadyMember, notFound, skippedAdmins });
 });
 
 router.patch('/api/admin/channels/:id/members/:userId', requireAuth, async (req: AuthenticatedRequest, res) => {

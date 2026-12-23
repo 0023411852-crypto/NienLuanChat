@@ -51,7 +51,7 @@ function ChannelForm({ channel, isAdmin, onClose, onSaved }: { channel?: AdminCh
             {(['CLASS', 'ANNOUNCEMENT'] as const).map((t) => (
               <button key={t} onClick={() => setType(t)} className={`flex items-center gap-2 rounded-xl border p-3 text-left text-sm ${type === t ? 'border-indigo-400 bg-indigo-50 ring-2 ring-indigo-100' : 'border-slate-200'}`}>
                 {t === 'CLASS' ? <HashIcon className="h-5 w-5 text-sky-600" /> : <MegaphoneIcon className="h-5 w-5 text-amber-600" />}
-                <span><b className="block">{t === 'CLASS' ? 'Lớp học phần' : 'Kênh thông báo'}</b><span className="text-xs text-slate-500">{t === 'CLASS' ? 'GV + SV trao đổi' : 'Chỉ GV/QTV đăng'}</span></span>
+                <span><b className="block">{t === 'CLASS' ? 'Lớp học phần' : 'Kênh thông báo'}</b><span className="text-xs text-slate-500">{t === 'CLASS' ? 'GV + SV trao đổi' : 'Chỉ giảng viên đăng'}</span></span>
               </button>
             ))}
           </div>
@@ -97,7 +97,7 @@ function ChannelForm({ channel, isAdmin, onClose, onSaved }: { channel?: AdminCh
             </div>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={addAll} onChange={(e) => setAddAll(e.target.checked)} className="accent-indigo-600" />
-              Thêm tất cả người dùng vào kênh {type === 'ANNOUNCEMENT' ? '(khuyên dùng cho kênh thông báo)' : ''}
+              Thêm tất cả giảng viên và sinh viên vào kênh {type === 'ANNOUNCEMENT' ? '(khuyên dùng cho kênh thông báo)' : ''}
             </label>
           </>
         )}
@@ -145,8 +145,8 @@ export default function ChannelAdmin() {
   const remove = async (c: AdminChannel) => {
     setDel(null);
     try {
-      await api(`/api/admin/channels/${c.id}`, { method: 'DELETE' });
-      toast.push({ kind: 'success', title: `Đã lưu trữ kênh ${c.name}` });
+      await api(`/api/admin/channels/${c.id}/class`, { method: 'DELETE' });
+      toast.push({ kind: 'success', title: `Đã xóa nhóm ${c.name}` });
       load();
     } catch (e) {
       toast.push({ kind: 'error', title: (e as Error).message });
@@ -197,7 +197,7 @@ export default function ChannelAdmin() {
               <button className={btn.ghost} onClick={() => setMembers(c.id)}>Thành viên</button>
               {isAdmin && <button className={btn.ghost} onClick={() => setEdit(c)}>Sửa</button>}
               {isAdmin && <button className={btn.ghost} onClick={() => setArchive(c, !c.archived)}>{c.archived ? 'Khôi phục' : 'Lưu trữ'}</button>}
-              {isAdmin && !c.archived && <button className={`${btn.ghost} ml-auto text-rose-600`} onClick={() => setDel(c)}>Lưu trữ</button>}
+              {isAdmin && c.type === 'CLASS' && <button className="ml-auto rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50" onClick={() => setDel(c)}>Xóa nhóm</button>}
             </div>
           </div>
         ))}
@@ -206,9 +206,9 @@ export default function ChannelAdmin() {
       {edit && <ChannelForm channel={edit === 'new' ? undefined : edit} isAdmin={isAdmin} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); toast.push({ kind: 'success', title: 'Đã lưu kênh' }); }} />}
       {members && <MembersModal channelId={members} onClose={() => { setMembers(null); load(); }} />}
       {del && (
-        <Modal title="Lưu trữ kênh?" onClose={() => setDel(null)} width="max-w-sm"
-          footer={<><button className={btn.ghost} onClick={() => setDel(null)}>Huỷ</button><button className={btn.danger} onClick={() => remove(del)}>Lưu trữ kênh</button></>}>
-          <p className="text-sm text-slate-600">Toàn bộ <b>{del.messageCount}</b> tin nhắn và tệp của <b>{del.name}</b> được giữ nguyên khi lưu trữ. Quản trị viên có thể khôi phục kênh.</p>
+        <Modal title="Xóa nhóm học phần?" onClose={() => setDel(null)} width="max-w-sm"
+          footer={<><button className={btn.ghost} onClick={() => setDel(null)}>Huỷ</button><button className={btn.danger} onClick={() => remove(del)}>Xóa nhóm</button></>}>
+          <p className="text-sm text-slate-600">Xóa nhóm <b>{del.name}</b>? {del.memberCount} thành viên sẽ mất quyền truy cập. Bạn không thể khôi phục nhóm từ mục Lưu trữ.</p>
         </Modal>
       )}
     </div>
