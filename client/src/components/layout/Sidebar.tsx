@@ -383,7 +383,7 @@ Lịch sử chỉ bị xoá ở phía bạn, người khác vẫn giữ nguyên.
                 {c.lastMessage
                   ? c.lastMessage.type === 'SYSTEM' && !c.lastMessage.deletedAt
                     ? systemText(c.lastMessage.content, me.name)
-                    : `${c.lastMessage.senderId === me.id ? 'Bạn: ' : `${c.lastMessage.sender.name.split(' ').pop()}: `}${preview(c)}`
+                    : `${c.lastMessage.senderId === me.id ? 'Bạn: ' : `${c.lastMessage.sender.name}: `}${preview(c)}`
                   : 'Chưa có tin nhắn'}
               </span>
 

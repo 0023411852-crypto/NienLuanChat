@@ -87,7 +87,9 @@ export default function MessageList({
         !dividerShown && unreadFromSeq !== null && m.status === 'sent' && m.seq > unreadFromSeq && m.senderId !== me.id;
       if (showDivider) dividerShown = true;
       const grouped =
-        !newDay && !showDivider && !!prevMsg && prevMsg.senderId === m.senderId && !m.replyTo &&
+        !newDay && !showDivider && !!prevMsg &&
+        prevMsg.type !== 'SYSTEM' && m.type !== 'SYSTEM' &&
+        prevMsg.senderId === m.senderId && !m.replyTo &&
         new Date(m.createdAt).getTime() - new Date(prevMsg.createdAt).getTime() < GROUP_MS;
       return { m, newDay, showDivider, grouped };
     });
